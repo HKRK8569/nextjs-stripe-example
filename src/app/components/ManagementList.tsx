@@ -32,10 +32,7 @@ function ManagementItem({ item, type }: ManagementItemProps) {
         ) : (
           <div>
             <input type="hidden" name="id" value={item.price.id} />
-            <PaymentModalButton
-              priceId={item.price.id}
-              productId={item.product.id}
-            />
+            <PaymentModalButton priceId={item.price.id} />
           </div>
         )}
       </div>

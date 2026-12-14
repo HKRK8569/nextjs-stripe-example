@@ -106,13 +106,11 @@ const CheckoutForm = ({ onClosePaymentModal }: CheckoutFormProps) => {
 };
 
 type PaymentModalProps = {
-  productId: string;
   priceId: string;
   modalRef: RefObject<HTMLDivElement | null>;
   onClosePaymentModal: () => void;
 };
 const PaymentModal = ({
-  productId,
   priceId,
   modalRef,
   onClosePaymentModal,
@@ -159,13 +157,9 @@ const PaymentModal = ({
 };
 
 type PaymentModalButtonProps = {
-  productId: string;
   priceId: string;
 };
-export const PaymentModalButton = ({
-  productId,
-  priceId,
-}: PaymentModalButtonProps) => {
+export const PaymentModalButton = ({ priceId }: PaymentModalButtonProps) => {
   const {
     isOpenPaymentModal,
     modalRef,
@@ -185,7 +179,6 @@ export const PaymentModalButton = ({
       {isOpenPaymentModal && (
         <PaymentModal
           priceId={priceId}
-          productId={productId}
           modalRef={modalRef}
           onClosePaymentModal={onClosePaymentModal}
         />
