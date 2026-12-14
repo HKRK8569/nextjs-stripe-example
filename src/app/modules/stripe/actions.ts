@@ -1,17 +1,25 @@
 "use server";
 import { redirect } from "next/navigation";
 import Stripe from "stripe";
-import type { ProductWithPrice } from "./types";
+import { MIN_CARD_AMOUNT_JPY } from "./constants";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
 
 export const createProduct = async (formData: FormData) => {
-  const name = formData.get("name") as string;
-  const amount = formData.get("amount") as string;
+  const rawName = formData.get("name");
+  const rawAmount = formData.get("amount");
+  if (typeof rawName !== "string" || typeof rawAmount !== "string") return;
+
+  const name = rawName.trim();
+  const amount = Number(rawAmount);
+  if (!name || !Number.isSafeInteger(amount) || amount < MIN_CARD_AMOUNT_JPY) {
+    return;
+  }
+
   await stripe.products.create({
-    name: name,
+    name,
     default_price_data: {
-      unit_amount: Number(amount),
+      unit_amount: amount,
       currency: "jpy",
     },
   });

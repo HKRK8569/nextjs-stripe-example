@@ -46,6 +46,40 @@ beforeEach(() => {
 });
 
 describe("createProduct", () => {
+  it("50円で出品でき、商品名の前後の空白を取り除く", async () => {
+    const formData = new FormData();
+    formData.set("name", "　テスト商品 ");
+    formData.set("amount", "50");
+
+    await createProduct(formData);
+
+    expect(mocks.productsCreate).toHaveBeenCalledWith({
+      name: "テスト商品",
+      default_price_data: { unit_amount: 50, currency: "jpy" },
+    });
+    expect(mocks.redirect).toHaveBeenCalledWith("/list");
+  });
+
+  it.each([
+    ["", "50"],
+    [" 　\t", "50"],
+    ["商品", ""],
+    ["商品", "-1"],
+    ["商品", "49"],
+    ["商品", "50.5"],
+    ["商品", "abc"],
+    ["商品", "9007199254740992"],
+  ])("商品名 %j、金額 %j では出品しない", async (name, amount) => {
+    const formData = new FormData();
+    formData.set("name", name);
+    formData.set("amount", amount);
+
+    await createProduct(formData);
+
+    expect(mocks.productsCreate).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
   it("フォームの値からdefault_price付きで商品を作成し、/listへリダイレクトする", async () => {
     mocks.productsCreate.mockResolvedValue({ id: "prod_test" });
     const formData = new FormData();
