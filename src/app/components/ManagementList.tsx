@@ -23,6 +23,12 @@ type ManagementListProps = {
   type: "delete" | "buy";
 };
 
+const priceErrors = {
+  missing: "価格未設定",
+  currency: "日本円非対応",
+  amount: "決済対象外",
+};
+
 export default function ManagementList({
   page: { items, previous, next },
   type,
@@ -55,9 +61,9 @@ export default function ManagementList({
                   {product.name}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {price.id
-                    ? `${price.price.toLocaleString("ja-JP")}円`
-                    : "価格未設定"}
+                  {"error" in price
+                    ? priceErrors[price.error]
+                    : `${price.amount.toLocaleString("ja-JP")}円`}
                 </TableCell>
                 <TableCell className="pr-4 text-right">
                   {type === "delete" ? (
@@ -68,7 +74,9 @@ export default function ManagementList({
                       </Button>
                     </form>
                   ) : (
-                    <PaymentModalButton priceId={price.id} />
+                    <PaymentModalButton
+                      priceId={"id" in price ? price.id : ""}
+                    />
                   )}
                 </TableCell>
               </TableRow>

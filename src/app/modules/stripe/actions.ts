@@ -3,9 +3,26 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import Stripe from "stripe";
 import { MIN_CARD_AMOUNT_JPY } from "./constants";
-import type { ProductPage } from "./types";
+import type { ProductPage, ProductWithPrice } from "./types";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
+
+function isValidJpyAmount(amount: number | null): amount is number {
+  return (
+    amount !== null &&
+    Number.isSafeInteger(amount) &&
+    amount >= MIN_CARD_AMOUNT_JPY
+  );
+}
+
+function getJpyPrice(
+  price: Stripe.Product["default_price"]
+): ProductWithPrice["price"] {
+  if (!price || typeof price === "string") return { error: "missing" };
+  if (price.currency !== "jpy") return { error: "currency" };
+  if (!isValidJpyAmount(price.unit_amount)) return { error: "amount" };
+  return { id: price.id, amount: price.unit_amount };
+}
 
 function refreshProductLists() {
   revalidatePath("/");
@@ -20,9 +37,7 @@ export const createProduct = async (formData: FormData) => {
 
   const name = rawName.trim();
   const amount = Number(rawAmount);
-  if (!name || !Number.isSafeInteger(amount) || amount < MIN_CARD_AMOUNT_JPY) {
-    return;
-  }
+  if (!name || !isValidJpyAmount(amount)) return;
 
   await stripe.products.create({
     name,
@@ -81,17 +96,10 @@ export const getProductList = async ({
   }
 
   const { data, has_more } = result;
-  const items = data.map((product) => {
-    const priceObj = product.default_price as Stripe.Price | null;
-
-    return {
-      product,
-      price: {
-        id: priceObj?.id ?? "",
-        price: priceObj?.unit_amount ?? 0,
-      },
-    };
-  });
+  const items = data.map((product) => ({
+    product,
+    price: getJpyPrice(product.default_price),
+  }));
 
   // has_more はリクエストで指定した方向に続きがあるかを表す。
   return {
@@ -106,11 +114,11 @@ export const createPaymentIntent = async (priceId: string) => {
   const customerId = process.env.STRIPE_CUSTOMER_ID;
   if (!customerId) return;
 
-  const price = await stripe.prices.retrieve(priceId);
-  if (!price.unit_amount) return;
+  const price = getJpyPrice(await stripe.prices.retrieve(priceId));
+  if ("error" in price) return;
 
   const paymentIntent = await stripe.paymentIntents.create({
-    amount: price.unit_amount,
+    amount: price.amount,
     currency: "jpy",
     customer: customerId,
   });

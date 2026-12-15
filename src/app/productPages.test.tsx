@@ -16,7 +16,7 @@ vi.mock("@stripe/stripe-js", () => ({ loadStripe: () => null }));
 const product = {
   id: "prod_11",
   name: "サンプル商品",
-  default_price: { id: "price_11", unit_amount: 1200 },
+  default_price: { id: "price_11", currency: "jpy", unit_amount: 1200 },
 };
 
 beforeEach(() => {
@@ -47,6 +47,7 @@ describe.each([
     expect(html).toContain("サンプル商品");
     expect(html).toContain("1,200円");
     expect(html).toContain(`>${action}</button>`);
+    expect(html).not.toContain(' disabled=""');
     expect(html).toContain('href="?before=prod_11"');
     expect(html).toContain('href="?after=prod_11"');
   });
@@ -63,6 +64,25 @@ describe.each([
     expect(last).not.toContain("?after=");
   });
 
+  it("外貨を円表示せず、購入だけを無効にする", async () => {
+    const usd = { ...product.default_price, currency: "usd" };
+    productsList.mockResolvedValue({
+      data: [{ ...product, default_price: usd }],
+      has_more: true,
+    });
+
+    const html = await renderPage();
+    expect(html).toContain("日本円非対応");
+    expect(html).not.toContain("1,200円");
+    expect(html).toContain('href="?after=prod_11"');
+    if (action === "購入") {
+      expect(html).toMatch(/<button[^>]* disabled=""[^>]*>購入<\/button>/);
+    } else {
+      expect(html).toContain(">削除</button>");
+      expect(html).not.toContain(' disabled=""');
+    }
+  });
+
   it("商品がない場合は案内を表示し、ページ移動を隠す", async () => {
     productsList.mockResolvedValue({ data: [], has_more: false });
     const html = await renderPage();
@@ -71,9 +91,12 @@ describe.each([
   });
 });
 
-it("価格未設定の商品は購入できない", async () => {
+it.each([
+  [null, "価格未設定"],
+  [{ ...product.default_price, unit_amount: 49 }, "決済対象外"],
+] as const)("%j の商品は購入できない", async (price, message) => {
   productsList.mockResolvedValue({
-    data: [{ ...product, default_price: null }],
+    data: [{ ...product, default_price: price }],
     has_more: false,
   });
   const html = renderToStaticMarkup(
@@ -82,7 +105,7 @@ it("価格未設定の商品は購入できない", async () => {
       searchParams: Promise.resolve({}),
     })
   );
-  expect(html).toContain("価格未設定");
-  expect(html).toMatch(/<button[^>]*disabled[^>]*>購入<\/button>/);
+  expect(html).toContain(message);
+  expect(html).toMatch(/<button[^>]* disabled=""[^>]*>購入<\/button>/);
   expect(html).not.toContain("商品一覧のページ移動");
 });

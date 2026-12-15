@@ -132,7 +132,7 @@ describe("getProductList", () => {
   it("default_priceが展開された商品を価格付きで返す", async () => {
     const product = {
       id: "prod_test",
-      default_price: { id: "price_test", unit_amount: 100 },
+      default_price: { id: "price_test", currency: "jpy", unit_amount: 100 },
     };
     mocks.productsList.mockResolvedValue({ data: [product], has_more: false });
 
@@ -148,12 +148,12 @@ describe("getProductList", () => {
     expect(result.items).toEqual([
       {
         product,
-        price: { id: "price_test", price: 100 },
+        price: { id: "price_test", amount: 100 },
       },
     ]);
   });
 
-  it("default_priceがない商品は価格IDが空文字・金額0になる", async () => {
+  it("default_priceがない商品は価格未設定として返す", async () => {
     const product = { id: "prod_test", default_price: null };
     mocks.productsList.mockResolvedValue({ data: [product], has_more: false });
 
@@ -162,7 +162,7 @@ describe("getProductList", () => {
     expect(result.items).toEqual([
       {
         product,
-        price: { id: "", price: 0 },
+        price: { error: "missing" },
       },
     ]);
   });
@@ -268,9 +268,9 @@ describe("getProductList", () => {
 });
 
 describe("createPaymentIntent", () => {
-  const price = { id: "price_test", unit_amount: 100 };
+  const price = { id: "price_test", currency: "jpy", unit_amount: 50 };
 
-  it("価格の金額でPaymentIntentとCustomerSessionを作成し、両方のclient_secretを返す", async () => {
+  it("50円でPaymentIntentとCustomerSessionを作成し、両方のclient_secretを返す", async () => {
     mocks.pricesRetrieve.mockResolvedValue(price);
     mocks.paymentIntentsCreate.mockResolvedValue({
       client_secret: "pi_secret",
@@ -282,7 +282,7 @@ describe("createPaymentIntent", () => {
     const result = await createPaymentIntent("price_test");
 
     expect(mocks.paymentIntentsCreate).toHaveBeenCalledWith({
-      amount: 100,
+      amount: 50,
       currency: "jpy",
       customer: "cus_test123",
     });
@@ -304,13 +304,22 @@ describe("createPaymentIntent", () => {
     expect(mocks.paymentIntentsCreate).not.toHaveBeenCalled();
   });
 
-  it("価格に金額がない場合はundefinedを返す", async () => {
-    mocks.pricesRetrieve.mockResolvedValue({ ...price, unit_amount: null });
+  it.each([
+    { currency: "usd", unit_amount: 1000 },
+    { currency: "eur", unit_amount: 500 },
+    { currency: undefined, unit_amount: 500 },
+    { currency: "jpy", unit_amount: 49 },
+    { currency: "jpy", unit_amount: 50.5 },
+    { currency: "jpy", unit_amount: null },
+    { currency: "jpy", unit_amount: Number.MAX_SAFE_INTEGER + 1 },
+  ])("決済対象外の価格 %j では決済を作成しない", async (invalid) => {
+    mocks.pricesRetrieve.mockResolvedValue({ ...price, ...invalid });
 
     const result = await createPaymentIntent("price_test");
 
     expect(result).toBeUndefined();
     expect(mocks.paymentIntentsCreate).not.toHaveBeenCalled();
+    expect(mocks.customerSessionsCreate).not.toHaveBeenCalled();
   });
 
   it("PaymentIntentのclient_secretが取得できない場合はundefinedを返す", async () => {

@@ -8,8 +8,7 @@ export type ProductPage = {
 
 export type ProductWithPrice = {
   product: Stripe.Product;
-  price: {
-    id: string;
-    price: number;
-  };
+  price:
+    | { id: string; amount: number }
+    | { error: "missing" | "currency" | "amount" };
 };
