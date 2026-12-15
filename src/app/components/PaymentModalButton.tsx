@@ -3,7 +3,8 @@
 // https://docs.stripe.com/payments/quickstart
 import { type FormEvent, useEffect, useState, type RefObject } from "react";
 import { usePaymentModal } from "../hooks/usePaymentModal";
-import { X } from "react-feather";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Elements,
   PaymentElement,
@@ -42,9 +43,15 @@ const stripePromise = loadStripe(
 const PaymentModalHeaderComponent = ({ onClose }: PaymentModalHeaderProps) => {
   return (
     <div className="w-full flex justify-end pb-2">
-      <button className="hover:cursor-pointer" type="button" onClick={onClose}>
-        <X className="text-gray-500" />
-      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        type="button"
+        onClick={onClose}
+        aria-label="閉じる"
+      >
+        <X />
+      </Button>
     </div>
   );
 };
@@ -94,13 +101,14 @@ const CheckoutForm = ({ onClosePaymentModal }: CheckoutFormProps) => {
         options={paymentElementOptions}
         onChange={(event) => setIsComplete(event.complete)}
       />
-      <button
-        className="text-white font-bold bg-green-400 w-full px-4 py-3 rounded mt-4 disabled:opacity-50"
+      <Button
+        className="mt-4 w-full"
+        size="lg"
         type="submit"
         disabled={!stripe || isProcessing || !isComplete}
       >
         {isProcessing ? "処理中..." : "今すぐ支払う"}
-      </button>
+      </Button>
     </form>
   );
 };
@@ -131,10 +139,10 @@ const PaymentModal = ({
   }, [priceId]);
 
   return (
-    <div className="fixed inset-0 bg-gray-500/50 flex items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 text-left whitespace-normal">
       <div
         ref={modalRef}
-        className="z-50 rounded bg-white p-4 shadow-lg  w-[700px]"
+        className="max-h-full w-full max-w-[700px] overflow-y-auto rounded-lg bg-background p-4 shadow-lg"
       >
         <PaymentModalHeaderComponent onClose={onClosePaymentModal} />
         {clientSecret ? (
@@ -169,13 +177,14 @@ export const PaymentModalButton = ({ priceId }: PaymentModalButtonProps) => {
 
   return (
     <>
-      <button
+      <Button
         onClick={onOpenPaymentModal}
         type="button"
-        className="rounded py-1 px-2 text-white bg-green-400 hover:opacity-50"
+        size="sm"
+        disabled={!priceId}
       >
         購入
-      </button>
+      </Button>
       {isOpenPaymentModal && (
         <PaymentModal
           priceId={priceId}

@@ -2,14 +2,12 @@ import ManagementList from "./components/ManagementList";
 import Menu from "./components/Menu";
 import { getProductList } from "./modules/stripe/actions";
 
-export default async function Home() {
-  const data = await getProductList();
+export default async function Home({ searchParams }: PageProps<"/">) {
+  const page = await getProductList(await searchParams);
   return (
-    <div>
+    <main className="space-y-8">
       <Menu active="buy" />
-      <div className="mt-10">
-        <ManagementList list={data} type="buy" />
-      </div>
-    </div>
+      <ManagementList page={page} type="buy" />
+    </main>
   );
 }

@@ -1,9 +1,17 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import Stripe from "stripe";
 import { MIN_CARD_AMOUNT_JPY } from "./constants";
+import type { ProductPage } from "./types";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
+
+function refreshProductLists() {
+  revalidatePath("/");
+  revalidatePath("/list");
+  redirect("/list");
+}
 
 export const createProduct = async (formData: FormData) => {
   const rawName = formData.get("name");
@@ -23,23 +31,57 @@ export const createProduct = async (formData: FormData) => {
       currency: "jpy",
     },
   });
-  redirect("/list");
+  refreshProductLists();
 };
 
 export const archiveProduct = async (formData: FormData) => {
   const id = formData.get("id") as string;
   // 価格が紐づいた商品はStripeのAPIでは削除できないため、アーカイブで対応する
   await stripe.products.update(id, { active: false });
-  redirect("/list");
+  refreshProductLists();
 };
 
-export const getProductList = async () => {
-  const { data } = await stripe.products.list({
-    active: true,
-    expand: ["data.default_price"],
-  });
+type ProductQuery = {
+  after?: string | string[];
+  before?: string | string[];
+};
 
-  return data.map((product) => {
+export const getProductList = async ({
+  after,
+  before,
+}: ProductQuery = {}): Promise<ProductPage> => {
+  const forward = typeof after === "string" && !!after && !before;
+  const backward = typeof before === "string" && !!before && !after;
+
+  let result: Stripe.ApiList<Stripe.Product>;
+  try {
+    result = await stripe.products.list({
+      active: true,
+      limit: 10,
+      expand: ["data.default_price"],
+      ...(forward && { starting_after: after }),
+      ...(backward && { ending_before: before }),
+    });
+  } catch (error) {
+    if (
+      (forward || backward) &&
+      error instanceof Stripe.errors.StripeInvalidRequestError &&
+      (error.code === "resource_missing" ||
+        error.param === "starting_after" ||
+        error.param === "ending_before")
+    ) {
+      return getProductList();
+    }
+    throw error;
+  }
+
+  // アーカイブなどで移動先がなくなった場合は先頭に戻す。
+  if ((forward || backward) && !result.data.length) {
+    return getProductList();
+  }
+
+  const { data, has_more } = result;
+  const items = data.map((product) => {
     const priceObj = product.default_price as Stripe.Price | null;
 
     return {
@@ -50,6 +92,13 @@ export const getProductList = async () => {
       },
     };
   });
+
+  // has_more はリクエストで指定した方向に続きがあるかを表す。
+  return {
+    items,
+    previous: forward || (backward && has_more) ? data[0]?.id : undefined,
+    next: backward || has_more ? data.at(-1)?.id : undefined,
+  };
 };
 
 export const createPaymentIntent = async (priceId: string) => {

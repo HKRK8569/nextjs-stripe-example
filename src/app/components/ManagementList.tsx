@@ -1,53 +1,101 @@
+import { Button } from "@/components/ui/button";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { archiveProduct } from "../modules/stripe/actions";
-import type { ProductWithPrice } from "../modules/stripe/types";
+import type { ProductPage } from "../modules/stripe/types";
 import { PaymentModalButton } from "./PaymentModalButton";
 
-type ManagementItemProps = {
-  item: ProductWithPrice;
-  type: "delete" | "buy";
-};
 type ManagementListProps = {
-  list: ProductWithPrice[];
+  page: ProductPage;
   type: "delete" | "buy";
 };
 
-function ManagementItem({ item, type }: ManagementItemProps) {
-  return (
-    <div className="flex bg-gray-100 p-2 rounded justify-between items-center">
-      <div className="flex gap-2">
-        <p>{item.product.name}</p>
-        <p>{item.price.price}円</p>
-      </div>
-      <div>
-        {type === "delete" ? (
-          <form action={archiveProduct}>
-            <input type="hidden" name="id" value={item.product.id} />
-            <button
-              type="submit"
-              className="ml-4 rounded py-1 px-2 text-white bg-red-400 hover:opacity-50"
-            >
-              削除
-            </button>
-          </form>
-        ) : (
-          <div>
-            <input type="hidden" name="id" value={item.price.id} />
-            <PaymentModalButton priceId={item.price.id} />
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-export default async function ManagementList({
-  list,
+export default function ManagementList({
+  page: { items, previous, next },
   type,
 }: ManagementListProps) {
   return (
-    <div className="w-full">
-      {list.map((item) => {
-        return <ManagementItem key={item.product.id} item={item} type={type} />;
-      })}
-    </div>
+    <section className="space-y-4" aria-label="商品一覧">
+      <div className="rounded-lg border">
+        <Table aria-label="商品一覧">
+          <TableHeader className="bg-muted/50">
+            <TableRow>
+              <TableHead className="pl-4">商品名</TableHead>
+              <TableHead className="text-right">価格</TableHead>
+              <TableHead className="w-24 pr-4 text-right">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={3}
+                  className="h-24 text-center text-muted-foreground"
+                >
+                  商品はありません
+                </TableCell>
+              </TableRow>
+            )}
+            {items.map(({ product, price }) => (
+              <TableRow key={product.id}>
+                <TableCell className="pl-4 font-medium whitespace-normal wrap-anywhere">
+                  {product.name}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {price.id
+                    ? `${price.price.toLocaleString("ja-JP")}円`
+                    : "価格未設定"}
+                </TableCell>
+                <TableCell className="pr-4 text-right">
+                  {type === "delete" ? (
+                    <form action={archiveProduct}>
+                      <input type="hidden" name="id" value={product.id} />
+                      <Button type="submit" size="sm" variant="destructive">
+                        削除
+                      </Button>
+                    </form>
+                  ) : (
+                    <PaymentModalButton priceId={price.id} />
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {(previous || next) && (
+        <Pagination aria-label="商品一覧のページ移動">
+          <PaginationContent>
+            <PaginationItem>
+              <PaginationPrevious
+                href={
+                  previous
+                    ? `?before=${encodeURIComponent(previous)}`
+                    : undefined
+                }
+              />
+            </PaginationItem>
+            <PaginationItem>
+              <PaginationNext
+                href={next ? `?after=${encodeURIComponent(next)}` : undefined}
+              />
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      )}
+    </section>
   );
 }
