@@ -16,7 +16,13 @@ vi.mock("@stripe/stripe-js", () => ({ loadStripe: () => null }));
 const product = {
   id: "prod_11",
   name: "サンプル商品",
-  default_price: { id: "price_11", currency: "jpy", unit_amount: 1200 },
+  default_price: {
+    id: "price_11",
+    active: true,
+    type: "one_time",
+    currency: "jpy",
+    unit_amount: 1200,
+  },
 };
 
 beforeEach(() => {
@@ -93,6 +99,8 @@ describe.each([
 
 it.each([
   [null, "価格未設定"],
+  [{ ...product.default_price, active: false }, "決済対象外"],
+  [{ ...product.default_price, type: "recurring" }, "決済対象外"],
   [{ ...product.default_price, unit_amount: 49 }, "決済対象外"],
 ] as const)("%j の商品は購入できない", async (price, message) => {
   productsList.mockResolvedValue({

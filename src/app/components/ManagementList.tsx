@@ -26,7 +26,7 @@ type ManagementListProps = {
 const priceErrors = {
   missing: "価格未設定",
   currency: "日本円非対応",
-  amount: "決済対象外",
+  unavailable: "決済対象外",
 };
 
 export default function ManagementList({

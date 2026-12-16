@@ -2,26 +2,22 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import Stripe from "stripe";
-import { MIN_CARD_AMOUNT_JPY } from "./constants";
+import { priceSchema, productSchema } from "./schemas";
 import type { ProductPage, ProductWithPrice } from "./types";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
-
-function isValidJpyAmount(amount: number | null): amount is number {
-  return (
-    amount !== null &&
-    Number.isSafeInteger(amount) &&
-    amount >= MIN_CARD_AMOUNT_JPY
-  );
-}
 
 function getJpyPrice(
   price: Stripe.Product["default_price"]
 ): ProductWithPrice["price"] {
   if (!price || typeof price === "string") return { error: "missing" };
-  if (price.currency !== "jpy") return { error: "currency" };
-  if (!isValidJpyAmount(price.unit_amount)) return { error: "amount" };
-  return { id: price.id, amount: price.unit_amount };
+  const result = priceSchema.safeParse(price);
+  if (result.success) return result.data;
+
+  const invalidCurrency = result.error.issues.some(
+    (issue) => issue.path[0] === "currency"
+  );
+  return { error: invalidCurrency ? "currency" : "unavailable" };
 }
 
 function refreshProductLists() {
@@ -31,14 +27,13 @@ function refreshProductLists() {
 }
 
 export const createProduct = async (formData: FormData) => {
-  const rawName = formData.get("name");
-  const rawAmount = formData.get("amount");
-  if (typeof rawName !== "string" || typeof rawAmount !== "string") return;
+  const result = productSchema.safeParse({
+    name: formData.get("name"),
+    amount: formData.get("amount"),
+  });
+  if (!result.success) return;
 
-  const name = rawName.trim();
-  const amount = Number(rawAmount);
-  if (!name || !isValidJpyAmount(amount)) return;
-
+  const { name, amount } = result.data;
   await stripe.products.create({
     name,
     default_price_data: {

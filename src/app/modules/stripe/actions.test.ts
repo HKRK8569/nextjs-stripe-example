@@ -54,6 +54,14 @@ beforeEach(() => {
   vi.stubEnv("STRIPE_CUSTOMER_ID", "cus_test123");
 });
 
+const price = {
+  id: "price_test",
+  active: true,
+  type: "one_time",
+  currency: "jpy",
+  unit_amount: 50,
+};
+
 describe("createProduct", () => {
   it("50円で出品でき、商品名の前後の空白を取り除く", async () => {
     const formData = new FormData();
@@ -87,6 +95,17 @@ describe("createProduct", () => {
 
     expect(mocks.productsCreate).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("金額にファイルが送信されても出品しない", async () => {
+    const formData = new FormData();
+    formData.set("name", "商品");
+    formData.set("amount", new File(["500"], "price.txt"));
+
+    await createProduct(formData);
+
+    expect(mocks.productsCreate).not.toHaveBeenCalled();
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
@@ -132,7 +151,7 @@ describe("getProductList", () => {
   it("default_priceが展開された商品を価格付きで返す", async () => {
     const product = {
       id: "prod_test",
-      default_price: { id: "price_test", currency: "jpy", unit_amount: 100 },
+      default_price: { ...price, unit_amount: 100 },
     };
     mocks.productsList.mockResolvedValue({ data: [product], has_more: false });
 
@@ -268,8 +287,6 @@ describe("getProductList", () => {
 });
 
 describe("createPaymentIntent", () => {
-  const price = { id: "price_test", currency: "jpy", unit_amount: 50 };
-
   it("50円でPaymentIntentとCustomerSessionを作成し、両方のclient_secretを返す", async () => {
     mocks.pricesRetrieve.mockResolvedValue(price);
     mocks.paymentIntentsCreate.mockResolvedValue({
@@ -305,6 +322,9 @@ describe("createPaymentIntent", () => {
   });
 
   it.each([
+    { active: false },
+    { type: "recurring" },
+    { unit_amount: "500" },
     { currency: "usd", unit_amount: 1000 },
     { currency: "eur", unit_amount: 500 },
     { currency: undefined, unit_amount: 500 },
