@@ -4,10 +4,12 @@
   "private": true,
   "packageManager": "pnpm@12.29.0",
   "scripts": {
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "biome lint src next.config.ts postcss.config.mjs",
+    "lint": "biome lint src drizzle.config.ts next.config.ts postcss.config.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -17,6 +19,7 @@
     "@stripe/stripe-js": "^10.5.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "drizzle-orm": "^1.0.0-rc.6",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "react": "^19.3.1",
@@ -32,6 +35,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^1.0.0-rc.6",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
