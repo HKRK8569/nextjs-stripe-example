@@ -1,4 +1,5 @@
 import { createPool, drizzle, type Pool } from "drizzle-orm/postgres";
+import { authRelations } from "./auth-schema";
 import { databaseUrl } from "./url";
 
 // 開発時のホットリロードで接続プールが増えないようにする。
@@ -11,4 +12,4 @@ if (process.env.NODE_ENV === "development") {
   globalForDb.postgresPool = client;
 }
 
-export const db = drizzle({ client });
+export const db = drizzle({ client, relations: authRelations });
