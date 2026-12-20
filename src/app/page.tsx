@@ -1,11 +1,19 @@
+import { api } from "@/lib/api-client";
+import { app } from "@/server";
 import ProductList from "./components/ProductList";
-import { getProductList } from "./modules/stripe/actions";
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const page = await getProductList(await searchParams);
+  const { after, before } = await searchParams;
+  // サーバー内では同じHonoルートをHTTP通信なしで呼び出す。
+  const response = await api.products.$get(
+    { query: { after, before } },
+    { fetch: app.request }
+  );
+  if (!response.ok) throw new Error("商品一覧を取得できませんでした。");
+
   return (
     <main>
-      <ProductList page={page} />
+      <ProductList page={await response.json()} />
     </main>
   );
 }

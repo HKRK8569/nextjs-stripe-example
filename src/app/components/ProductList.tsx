@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ProductPage } from "../modules/stripe/types";
+import type { ProductPage } from "@/server/stripe/types";
 import { PaymentModalButton } from "./PaymentModalButton";
 
 type ProductListProps = {

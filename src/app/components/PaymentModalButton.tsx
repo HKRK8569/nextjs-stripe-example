@@ -3,6 +3,7 @@
 // https://docs.stripe.com/payments/quickstart
 import { type FormEvent, useEffect, useState, type RefObject } from "react";
 import { usePaymentModal } from "../hooks/usePaymentModal";
+import type { InferResponseType } from "hono/client";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +17,7 @@ import {
   loadStripe,
   type StripePaymentElementOptions,
 } from "@stripe/stripe-js";
-import { createPaymentIntent } from "../modules/stripe/actions";
+import { api } from "@/lib/api-client";
 import { Loader } from "./Loader";
 
 type PaymentModalHeaderProps = {
@@ -113,6 +114,11 @@ const CheckoutForm = ({ onClosePaymentModal }: CheckoutFormProps) => {
   );
 };
 
+type PaymentSession = InferResponseType<
+  (typeof api)["payment-intents"]["$post"],
+  201
+>;
+
 type PaymentModalProps = {
   priceId: string;
   modalRef: RefObject<HTMLDivElement | null>;
@@ -123,19 +129,23 @@ const PaymentModal = ({
   modalRef,
   onClosePaymentModal,
 }: PaymentModalProps) => {
-  const [clientSecret, setClientSecret] = useState<string>();
-  const [customerSessionClientSecret, setCustomerSessionClientSecret] =
-    useState<string>();
+  const [payment, setPayment] = useState<PaymentSession | null>();
 
   useEffect(() => {
-    const fetchCreatePaymentIntent = async () => {
-      if (!priceId) return;
-      const result = await createPaymentIntent(priceId);
-      if (!result) return;
-      setClientSecret(result.clientSecret);
-      setCustomerSessionClientSecret(result.customerSessionClientSecret);
-    };
-    fetchCreatePaymentIntent();
+    const controller = new AbortController();
+    async function startPayment() {
+      try {
+        const response = await api["payment-intents"].$post(
+          { json: { priceId } },
+          { init: { signal: controller.signal } }
+        );
+        setPayment(response.ok ? await response.json() : null);
+      } catch {
+        if (!controller.signal.aborted) setPayment(null);
+      }
+    }
+    startPayment();
+    return () => controller.abort();
   }, [priceId]);
 
   return (
@@ -145,15 +155,10 @@ const PaymentModal = ({
         className="max-h-full w-full max-w-[700px] overflow-y-auto rounded-lg bg-background p-4 shadow-lg"
       >
         <PaymentModalHeaderComponent onClose={onClosePaymentModal} />
-        {clientSecret ? (
-          <Elements
-            options={{
-              clientSecret,
-              customerSessionClientSecret,
-              appearance: appearance,
-            }}
-            stripe={stripePromise}
-          >
+        {payment === null ? (
+          <p role="alert">決済を開始できませんでした。もう一度お試しください。</p>
+        ) : payment ? (
+          <Elements options={{ ...payment, appearance }} stripe={stripePromise}>
             <CheckoutForm onClosePaymentModal={onClosePaymentModal} />
           </Elements>
         ) : (

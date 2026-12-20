@@ -17,6 +17,19 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## API
+
+Hono routes live in `src/server/index.ts`. Next.js forwards requests through `src/app/api/[[...route]]/route.ts`. Better Auth handles `/api/auth/*` separately.
+
+| Endpoint | Request | Response |
+| --- | --- | --- |
+| `GET /api/products` | Optional `after` or `before` product ID | Up to 10 products with prices and pagination cursors |
+| `POST /api/payment-intents` | JSON body `{"priceId":"price_..."}` | PaymentIntent and CustomerSession client secrets |
+
+Use the typed RPC client in `src/lib/api-client.ts`. The server-rendered home page uses `app.request` to call the same routes in process.
+
+The payment endpoint uses the shared demo customer configured by `STRIPE_CUSTOMER_ID`. Use test data only. All visitors share that customer's saved payment methods.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
