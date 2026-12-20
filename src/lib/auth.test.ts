@@ -5,11 +5,7 @@ const createCustomer = vi.hoisted(() => vi.fn());
 const findCustomer = vi.hoisted(() => vi.fn());
 const saveCustomer = vi.hoisted(() => vi.fn());
 
-vi.mock("stripe", () => ({
-  default: class {
-    customers = { create: createCustomer };
-  },
-}));
+vi.mock("@/server/modules/stripe/customers", () => ({ createCustomer }));
 vi.mock("@/db", () => ({
   db: {
     select: () => ({ from: () => ({ where: findCustomer }) }),
@@ -51,8 +47,7 @@ it("Google での新規登録時に Stripe Customer を作成してユーザー 
   );
 
   expect(createCustomer).toHaveBeenCalledWith(
-    { name: user.name, email: user.email, metadata: { userId: user.id } },
-    { idempotencyKey: `create-customer:${user.id}` }
+    expect.objectContaining({ id: user.id, name: user.name, email: user.email })
   );
   expect(saveCustomer).toHaveBeenCalledWith({
     userId: user.id,

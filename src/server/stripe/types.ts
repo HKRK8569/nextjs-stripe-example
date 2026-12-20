@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import type { JpyPrice } from "./schemas";
+import type { getJpyPrice } from "@/server/modules/stripe/schemas";
 
 export type ProductPage = {
   items: ProductWithPrice[];
@@ -9,5 +9,5 @@ export type ProductPage = {
 
 export type ProductWithPrice = {
   product: Pick<Stripe.Product, "id" | "name">;
-  price: JpyPrice | { error: "missing" | "currency" | "unavailable" };
+  price: ReturnType<typeof getJpyPrice>;
 };
