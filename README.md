@@ -21,12 +21,19 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 Next.js forwards requests through `src/app/api/[[...route]]/route.ts` to the Hono app in `src/server/index.ts`. Better Auth handles `/api/auth/*` separately.
 
-Each endpoint group in `src/server/routes/` keeps its Hono handlers in `route.ts`, its request schemas in `schema.ts`, and its business logic and database access in `service.ts`. Shared Stripe operations live in `src/server/modules/stripe/`.
+Each endpoint group in `src/server/routes/` keeps its Hono handlers in `route.ts`, its request schemas in `schema.ts`, and its business logic and database access in `service.ts`. Shared Stripe operations live in `src/server/modules/stripe/`. Protected routes use `src/server/middleware/auth.ts` to get the signed-in user's ID.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /api/products` | Optional `after` or `before` product ID | Up to 10 products with prices and pagination cursors |
 | `POST /api/payment-intents` | JSON body `{"priceId":"price_..."}` | PaymentIntent and CustomerSession client secrets |
+| `GET /api/me/list` | Optional `before` listing ID | Up to 20 of the seller's active and paused listings, plus the next cursor |
+| `POST /api/me/list` | Multipart form with `title`, `description`, `price` in yen and a `thumbnail` file | Created listing with HTTP 201 |
+| `GET /api/me/list/:id/thumbnail` | Listing ID | Private WebP thumbnail |
+| `PATCH /api/me/list/:id` | JSON body `{"status":"paused"}` | Stops sales and retains the listing, HTTP 204 |
+| `DELETE /api/me/list/:id` | Listing ID | Archives the Stripe product and deletes the listing and thumbnail, HTTP 204 |
+
+For seller routes, configure PostgreSQL, Better Auth and Google OAuth using `.env_example` and run `pnpm db:migrate`. Each request uses the Stripe Customer linked to the signed-in user. Upload a JPEG, PNG or WebP file up to 4 MiB and 25 megapixels.
 
 Use the typed RPC client in `src/lib/api-client.ts`. The server-rendered home page uses `app.request` to call the same routes in process.
 

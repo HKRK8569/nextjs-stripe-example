@@ -40,8 +40,10 @@ const price = {
 };
 
 describe("createPaymentIntent", () => {
+  const purchasablePrice = { ...price, product: { active: true } };
+
   it("50円でPaymentIntentとCustomerSessionを作成し、両方のclient_secretを返す", async () => {
-    mocks.pricesRetrieve.mockResolvedValue(price);
+    mocks.pricesRetrieve.mockResolvedValue(purchasablePrice);
     mocks.paymentIntentsCreate.mockResolvedValue({
       client_secret: "pi_secret",
     });
@@ -51,7 +53,9 @@ describe("createPaymentIntent", () => {
 
     const result = await createPaymentIntent("price_test");
 
-    expect(mocks.pricesRetrieve).toHaveBeenCalledWith("price_test");
+    expect(mocks.pricesRetrieve).toHaveBeenCalledWith("price_test", {
+      expand: ["product"],
+    });
     expect(mocks.paymentIntentsCreate).toHaveBeenCalledWith({
       amount: 50,
       currency: "jpy",
@@ -85,6 +89,9 @@ describe("createPaymentIntent", () => {
   });
 
   it.each([
+    { product: { active: false } },
+    { product: { deleted: true } },
+    { product: "prod_unexpanded" },
     { active: false },
     { type: "recurring" },
     { unit_amount: "500" },
@@ -96,7 +103,7 @@ describe("createPaymentIntent", () => {
     { currency: "jpy", unit_amount: null },
     { currency: "jpy", unit_amount: Number.MAX_SAFE_INTEGER + 1 },
   ])("決済対象外の価格 %j では決済を作成しない", async (invalid) => {
-    mocks.pricesRetrieve.mockResolvedValue({ ...price, ...invalid });
+    mocks.pricesRetrieve.mockResolvedValue({ ...purchasablePrice, ...invalid });
 
     const result = await createPaymentIntent("price_test");
 
@@ -106,7 +113,7 @@ describe("createPaymentIntent", () => {
   });
 
   it("PaymentIntentのclient_secretがない場合はサーバーエラーにする", async () => {
-    mocks.pricesRetrieve.mockResolvedValue(price);
+    mocks.pricesRetrieve.mockResolvedValue(purchasablePrice);
     mocks.paymentIntentsCreate.mockResolvedValue({ client_secret: null });
 
     await expect(createPaymentIntent("price_test")).rejects.toThrow(

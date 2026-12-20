@@ -1,4 +1,7 @@
+import type Stripe from "stripe";
 import { getStripe, isInvalidRequest } from "./client";
+
+export type Product = Stripe.Product;
 
 export async function listActiveProducts(options: {
   limit: number;
@@ -26,4 +29,35 @@ export async function listActiveProducts(options: {
     }
     throw error;
   }
+}
+
+export async function listProductsByIds(ids: string[], limit: number) {
+  if (!ids.length) return [];
+  const { data } = await getStripe().products.list({
+    ids,
+    limit,
+    expand: ["data.default_price"],
+  });
+  return data;
+}
+
+export function createProduct(input: {
+  productId: string;
+  customerId: string;
+  title: string;
+  description: string;
+  price: number;
+}) {
+  return getStripe().products.create({
+    id: input.productId,
+    name: input.title,
+    description: input.description,
+    default_price_data: { currency: "jpy", unit_amount: input.price },
+    metadata: { sellerCustomerId: input.customerId },
+    expand: ["default_price"],
+  });
+}
+
+export function archiveProduct(productId: string) {
+  return getStripe().products.update(productId, { active: false });
 }

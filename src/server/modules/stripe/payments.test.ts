@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { beforeEach, expect, it, vi } from "vitest";
-import { getPrice, startPayment } from "./payments";
+import { getPriceWithProduct, startPayment } from "./payments";
 
 const stripe = vi.hoisted(() => ({
   prices: { retrieve: vi.fn() },
@@ -24,8 +24,8 @@ it("存在しない価格はnullで返し、通信エラーは伝播する", asy
   stripe.prices.retrieve
     .mockRejectedValueOnce(missing)
     .mockRejectedValueOnce(failure);
-  expect(await getPrice("price_missing")).toBeNull();
-  await expect(getPrice("price_test")).rejects.toBe(failure);
+  expect(await getPriceWithProduct("price_missing")).toBeNull();
+  await expect(getPriceWithProduct("price_test")).rejects.toBe(failure);
 });
 
 it("指定した顧客の円建て決済と保存済みカード用セッションを作成する", async () => {

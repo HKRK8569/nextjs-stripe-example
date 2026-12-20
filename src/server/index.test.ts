@@ -58,6 +58,7 @@ it("GET /api/products はページ移動を反映し、Stripeの内部情報を�
 it("決済画面のRPCクライアントで価格IDを送信し、決済情報を取得できる", async () => {
   stripe.prices.retrieve.mockResolvedValue({
     id: "price_test",
+    product: { active: true },
     active: true,
     type: "one_time",
     currency: "jpy",
@@ -109,7 +110,10 @@ it.each([
 );
 
 it("無効な価格では決済を作成しない", async () => {
-  stripe.prices.retrieve.mockResolvedValue({ active: false });
+  stripe.prices.retrieve.mockResolvedValue({
+    active: false,
+    product: { active: true },
+  });
   const response = await api["payment-intents"].$post(
     { json: { priceId: "price_test" } },
     { fetch: app.request }

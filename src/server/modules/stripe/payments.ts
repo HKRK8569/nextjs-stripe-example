@@ -1,8 +1,8 @@
 import { getStripe, isInvalidRequest } from "./client";
 
-export async function getPrice(priceId: string) {
+export async function getPriceWithProduct(priceId: string) {
   try {
-    return await getStripe().prices.retrieve(priceId);
+    return await getStripe().prices.retrieve(priceId, { expand: ["product"] });
   } catch (error) {
     if (isInvalidRequest(error) && error.code === "resource_missing")
       return null;
