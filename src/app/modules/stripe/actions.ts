@@ -1,8 +1,6 @@
 "use server";
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import Stripe from "stripe";
-import { priceSchema, productSchema } from "./schemas";
+import { priceSchema } from "./schemas";
 import type { ProductPage, ProductWithPrice } from "./types";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
@@ -19,37 +17,6 @@ function getJpyPrice(
   );
   return { error: invalidCurrency ? "currency" : "unavailable" };
 }
-
-function refreshProductLists() {
-  revalidatePath("/");
-  revalidatePath("/list");
-  redirect("/list");
-}
-
-export const createProduct = async (formData: FormData) => {
-  const result = productSchema.safeParse({
-    name: formData.get("name"),
-    amount: formData.get("amount"),
-  });
-  if (!result.success) return;
-
-  const { name, amount } = result.data;
-  await stripe.products.create({
-    name,
-    default_price_data: {
-      unit_amount: amount,
-      currency: "jpy",
-    },
-  });
-  refreshProductLists();
-};
-
-export const archiveProduct = async (formData: FormData) => {
-  const id = formData.get("id") as string;
-  // 価格が紐づいた商品はStripeのAPIでは削除できないため、アーカイブで対応する
-  await stripe.products.update(id, { active: false });
-  refreshProductLists();
-};
 
 type ProductQuery = {
   after?: string | string[];

@@ -1,4 +1,3 @@
-import { Button } from "@/components/ui/button";
 import {
   Pagination,
   PaginationContent,
@@ -14,13 +13,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { archiveProduct } from "../modules/stripe/actions";
 import type { ProductPage } from "../modules/stripe/types";
 import { PaymentModalButton } from "./PaymentModalButton";
 
-type ManagementListProps = {
+type ProductListProps = {
   page: ProductPage;
-  type: "delete" | "buy";
 };
 
 const priceErrors = {
@@ -29,10 +26,9 @@ const priceErrors = {
   unavailable: "決済対象外",
 };
 
-export default function ManagementList({
+export default function ProductList({
   page: { items, previous, next },
-  type,
-}: ManagementListProps) {
+}: ProductListProps) {
   return (
     <section className="space-y-4" aria-label="商品一覧">
       <div className="rounded-lg border">
@@ -66,18 +62,7 @@ export default function ManagementList({
                     : `${price.amount.toLocaleString("ja-JP")}円`}
                 </TableCell>
                 <TableCell className="pr-4 text-right">
-                  {type === "delete" ? (
-                    <form action={archiveProduct}>
-                      <input type="hidden" name="id" value={product.id} />
-                      <Button type="submit" size="sm" variant="destructive">
-                        削除
-                      </Button>
-                    </form>
-                  ) : (
-                    <PaymentModalButton
-                      priceId={"id" in price ? price.id : ""}
-                    />
-                  )}
+                  <PaymentModalButton priceId={"id" in price ? price.id : ""} />
                 </TableCell>
               </TableRow>
             ))}

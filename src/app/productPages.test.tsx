@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import List from "./list/page";
 import Home from "./page";
 
 const productsList = vi.hoisted(() => vi.fn());
@@ -29,13 +28,10 @@ beforeEach(() => {
   productsList.mockReset();
 });
 
-describe.each([
-  { screen: "購入", Page: Home, action: "購入" },
-  { screen: "商品管理", Page: List, action: "削除" },
-])("$screen", ({ Page, action }) => {
+describe("購入", () => {
   async function renderPage(query: Record<string, string> = {}) {
     return renderToStaticMarkup(
-      await Page({
+      await Home({
         params: Promise.resolve({}),
         searchParams: Promise.resolve(query),
       })
@@ -52,7 +48,9 @@ describe.each([
     );
     expect(html).toContain("サンプル商品");
     expect(html).toContain("1,200円");
-    expect(html).toContain(`>${action}</button>`);
+    expect(html).toContain(">購入</button>");
+    expect(html).not.toContain("商品管理");
+    expect(html).not.toContain(">削除</button>");
     expect(html).not.toContain(' disabled=""');
     expect(html).toContain('href="?before=prod_11"');
     expect(html).toContain('href="?after=prod_11"');
@@ -81,12 +79,7 @@ describe.each([
     expect(html).toContain("日本円非対応");
     expect(html).not.toContain("1,200円");
     expect(html).toContain('href="?after=prod_11"');
-    if (action === "購入") {
-      expect(html).toMatch(/<button[^>]* disabled=""[^>]*>購入<\/button>/);
-    } else {
-      expect(html).toContain(">削除</button>");
-      expect(html).not.toContain(' disabled=""');
-    }
+    expect(html).toMatch(/<button[^>]* disabled=""[^>]*>購入<\/button>/);
   });
 
   it("商品がない場合は案内を表示し、ページ移動を隠す", async () => {

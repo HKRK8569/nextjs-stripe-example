@@ -3,11 +3,6 @@ import { MIN_CARD_AMOUNT_JPY } from "./constants";
 
 const jpyAmountSchema = z.int().min(MIN_CARD_AMOUNT_JPY);
 
-export const productSchema = z.object({
-  name: z.string().trim().min(1),
-  amount: z.string().transform(Number).pipe(jpyAmountSchema),
-});
-
 export const priceSchema = z
   .object({
     id: z.string().min(1),

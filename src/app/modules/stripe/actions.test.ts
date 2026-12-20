@@ -2,14 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   StripeInvalidRequestError: class extends Error {},
-  productsCreate: vi.fn(),
-  productsUpdate: vi.fn(),
   productsList: vi.fn(),
   pricesRetrieve: vi.fn(),
   paymentIntentsCreate: vi.fn(),
   customerSessionsCreate: vi.fn(),
-  redirect: vi.fn(),
-  revalidatePath: vi.fn(),
 }));
 
 vi.mock("stripe", () => ({
@@ -18,8 +14,6 @@ vi.mock("stripe", () => ({
       StripeInvalidRequestError: mocks.StripeInvalidRequestError,
     };
     products = {
-      create: mocks.productsCreate,
-      update: mocks.productsUpdate,
       list: mocks.productsList,
     };
     prices = {
@@ -34,20 +28,7 @@ vi.mock("stripe", () => ({
   },
 }));
 
-vi.mock("next/cache", () => ({
-  revalidatePath: mocks.revalidatePath,
-}));
-
-vi.mock("next/navigation", () => ({
-  redirect: mocks.redirect,
-}));
-
-import {
-  archiveProduct,
-  createPaymentIntent,
-  createProduct,
-  getProductList,
-} from "./actions";
+import { createPaymentIntent, getProductList } from "./actions";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -61,91 +42,6 @@ const price = {
   currency: "jpy",
   unit_amount: 50,
 };
-
-describe("createProduct", () => {
-  it("50円で出品でき、商品名の前後の空白を取り除く", async () => {
-    const formData = new FormData();
-    formData.set("name", "　テスト商品 ");
-    formData.set("amount", "50");
-
-    await createProduct(formData);
-
-    expect(mocks.productsCreate).toHaveBeenCalledWith({
-      name: "テスト商品",
-      default_price_data: { unit_amount: 50, currency: "jpy" },
-    });
-    expect(mocks.redirect).toHaveBeenCalledWith("/list");
-  });
-
-  it.each([
-    ["", "50"],
-    [" 　\t", "50"],
-    ["商品", ""],
-    ["商品", "-1"],
-    ["商品", "49"],
-    ["商品", "50.5"],
-    ["商品", "abc"],
-    ["商品", "9007199254740992"],
-  ])("商品名 %j、金額 %j では出品しない", async (name, amount) => {
-    const formData = new FormData();
-    formData.set("name", name);
-    formData.set("amount", amount);
-
-    await createProduct(formData);
-
-    expect(mocks.productsCreate).not.toHaveBeenCalled();
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
-    expect(mocks.redirect).not.toHaveBeenCalled();
-  });
-
-  it("金額にファイルが送信されても出品しない", async () => {
-    const formData = new FormData();
-    formData.set("name", "商品");
-    formData.set("amount", new File(["500"], "price.txt"));
-
-    await createProduct(formData);
-
-    expect(mocks.productsCreate).not.toHaveBeenCalled();
-    expect(mocks.redirect).not.toHaveBeenCalled();
-  });
-
-  it("フォームの値からdefault_price付きで商品を作成し、/listへリダイレクトする", async () => {
-    mocks.productsCreate.mockResolvedValue({ id: "prod_test" });
-    const formData = new FormData();
-    formData.set("name", "テスト商品");
-    formData.set("amount", "500");
-
-    await createProduct(formData);
-
-    expect(mocks.productsCreate).toHaveBeenCalledWith({
-      name: "テスト商品",
-      default_price_data: {
-        unit_amount: 500,
-        currency: "jpy",
-      },
-    });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/list");
-    expect(mocks.redirect).toHaveBeenCalledWith("/list");
-  });
-});
-
-describe("archiveProduct", () => {
-  it("商品をアーカイブ（active: false）し、/listへリダイレクトする", async () => {
-    mocks.productsUpdate.mockResolvedValue({});
-    const formData = new FormData();
-    formData.set("id", "prod_test");
-
-    await archiveProduct(formData);
-
-    expect(mocks.productsUpdate).toHaveBeenCalledWith("prod_test", {
-      active: false,
-    });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/list");
-    expect(mocks.redirect).toHaveBeenCalledWith("/list");
-  });
-});
 
 describe("getProductList", () => {
   it("default_priceが展開された商品を価格付きで返す", async () => {
