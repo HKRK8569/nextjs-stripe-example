@@ -1,16 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createPaymentIntent, getProductList } from "./service";
 
-const listActiveProducts = vi.hoisted(() => vi.fn());
-const getPrice = vi.hoisted(() => vi.fn());
-const startPayment = vi.hoisted(() => vi.fn());
+const mocks = vi.hoisted(() => ({
+  StripeInvalidRequestError: class extends Error {},
+  productsList: vi.fn(),
+}));
 
-vi.mock("@/server/modules/stripe/products", () => ({ listActiveProducts }));
-vi.mock("@/server/modules/stripe/payments", () => ({ getPrice, startPayment }));
+vi.mock("stripe", () => ({
+  default: class {
+    static errors = {
+      StripeInvalidRequestError: mocks.StripeInvalidRequestError,
+    };
+    products = { list: mocks.productsList };
+  },
+}));
+
+import { getProductList } from "./service";
 
 beforeEach(() => {
-  vi.resetAllMocks();
-  vi.stubEnv("STRIPE_CUSTOMER_ID", "cus_test123");
+  vi.clearAllMocks();
 });
 
 const price = {
@@ -28,12 +35,14 @@ describe("getProductList", () => {
       name: "テスト商品",
       default_price: { ...price, unit_amount: 100 },
     };
-    listActiveProducts.mockResolvedValue({ data: [product], has_more: false });
+    mocks.productsList.mockResolvedValue({ data: [product], has_more: false });
 
     const result = await getProductList();
 
-    expect(listActiveProducts).toHaveBeenCalledWith({
+    expect(mocks.productsList).toHaveBeenCalledWith({
+      active: true,
       limit: 10,
+      expand: ["data.default_price"],
     });
     expect(result.previous).toBeUndefined();
     expect(result.next).toBeUndefined();
@@ -51,7 +60,7 @@ describe("getProductList", () => {
       name: "テスト商品",
       default_price: null,
     };
-    listActiveProducts.mockResolvedValue({ data: [product], has_more: false });
+    mocks.productsList.mockResolvedValue({ data: [product], has_more: false });
 
     const result = await getProductList();
 
@@ -69,7 +78,7 @@ describe("getProductList", () => {
       default_price: null,
     }));
     const firstTen = products.slice(0, 10);
-    listActiveProducts
+    mocks.productsList
       .mockResolvedValueOnce({ data: firstTen, has_more: true })
       .mockResolvedValueOnce({ data: products.slice(10), has_more: false })
       .mockResolvedValueOnce({ data: firstTen, has_more: false });
@@ -79,18 +88,22 @@ describe("getProductList", () => {
     expect(first.next).toBe("prod_10");
 
     const last = await getProductList({ after: first.next });
-    expect(listActiveProducts).toHaveBeenLastCalledWith({
+    expect(mocks.productsList).toHaveBeenLastCalledWith({
+      active: true,
       limit: 10,
-      after: "prod_10",
+      expand: ["data.default_price"],
+      starting_after: "prod_10",
     });
     expect(last.items[0].product.id).toBe("prod_11");
     expect(last.next).toBeUndefined();
     expect(last.previous).toBe("prod_11");
 
     const back = await getProductList({ before: last.previous });
-    expect(listActiveProducts).toHaveBeenLastCalledWith({
+    expect(mocks.productsList).toHaveBeenLastCalledWith({
+      active: true,
       limit: 10,
-      before: "prod_11",
+      expand: ["data.default_price"],
+      ending_before: "prod_11",
     });
     expect(back).toEqual(first);
   });
@@ -98,7 +111,7 @@ describe("getProductList", () => {
   it.each([{ after: "prod_10" }, { before: "prod_21" }])(
     "途中のページでは前後に移動できる %j",
     async (query) => {
-      listActiveProducts.mockResolvedValueOnce({
+      mocks.productsList.mockResolvedValueOnce({
         data: [{ id: "prod_11" }, { id: "prod_20" }],
         has_more: true,
       });
@@ -110,7 +123,7 @@ describe("getProductList", () => {
   );
 
   it("移動先に商品が残っていないときは先頭を再取得する", async () => {
-    listActiveProducts
+    mocks.productsList
       .mockResolvedValueOnce({ data: [], has_more: false })
       .mockResolvedValueOnce({ data: [{ id: "prod_1" }], has_more: false });
 
@@ -121,52 +134,40 @@ describe("getProductList", () => {
   });
 
   it("URL内の商品IDが存在しないときは先頭を再取得する", async () => {
-    listActiveProducts
-      .mockResolvedValueOnce(null)
+    const error = Object.assign(new mocks.StripeInvalidRequestError(), {
+      code: "resource_missing",
+    });
+    mocks.productsList
+      .mockRejectedValueOnce(error)
       .mockResolvedValueOnce({ data: [{ id: "prod_1" }], has_more: false });
 
     const page = await getProductList({ before: "prod_missing" });
     expect(page.items[0].product.id).toBe("prod_1");
-    expect(listActiveProducts).toHaveBeenLastCalledWith({
+    expect(mocks.productsList).toHaveBeenLastCalledWith({
+      active: true,
       limit: 10,
+      expand: ["data.default_price"],
     });
+  });
+
+  it("ページ移動に関係のない通信エラーは呼び出し元に返す", async () => {
+    const error = new Error("通信エラー");
+    mocks.productsList.mockRejectedValueOnce(error);
+    await expect(getProductList({ after: "prod_10" })).rejects.toBe(error);
+    expect(mocks.productsList).toHaveBeenCalledTimes(1);
   });
 
   it.each([{ after: ["a", "b"] }, { before: "a", after: "b" }])(
     "不正なクエリは先頭ページとして扱う %j",
     async (query) => {
-      listActiveProducts.mockResolvedValueOnce({ data: [], has_more: false });
+      mocks.productsList.mockResolvedValueOnce({ data: [], has_more: false });
       const page = await getProductList(query);
-      expect(listActiveProducts).toHaveBeenCalledWith({
+      expect(mocks.productsList).toHaveBeenCalledWith({
+        active: true,
         limit: 10,
+        expand: ["data.default_price"],
       });
       expect(page.items).toEqual([]);
-    }
-  );
-});
-
-describe("createPaymentIntent", () => {
-  it("取得した金額とデモ顧客を決済処理に渡す", async () => {
-    getPrice.mockResolvedValue(price);
-    await createPaymentIntent("price_test");
-    expect(getPrice).toHaveBeenCalledWith("price_test");
-    expect(startPayment).toHaveBeenCalledWith("cus_test123", 50);
-  });
-
-  it("STRIPE_CUSTOMER_IDの設定漏れはサーバーエラーにする", async () => {
-    vi.stubEnv("STRIPE_CUSTOMER_ID", "");
-    await expect(createPaymentIntent("price_test")).rejects.toThrow(
-      "STRIPE_CUSTOMER_ID"
-    );
-    expect(startPayment).not.toHaveBeenCalled();
-  });
-
-  it.each([null, { ...price, active: false }])(
-    "価格が存在しないか無効な場合は決済を開始しない %j",
-    async (input) => {
-      getPrice.mockResolvedValue(input);
-      expect(await createPaymentIntent("price_test")).toBeUndefined();
-      expect(startPayment).not.toHaveBeenCalled();
     }
   );
 });

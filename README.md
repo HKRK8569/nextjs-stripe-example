@@ -19,7 +19,9 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ## API
 
-Hono routes live in `src/server/index.ts`. Next.js forwards requests through `src/app/api/[[...route]]/route.ts`. Better Auth handles `/api/auth/*` separately.
+Next.js forwards requests through `src/app/api/[[...route]]/route.ts` to the Hono app in `src/server/index.ts`. Better Auth handles `/api/auth/*` separately.
+
+Each endpoint group in `src/server/routes/` keeps its Hono handlers in `route.ts`, its request schemas in `schema.ts`, and its business logic and database access in `service.ts`. Shared Stripe operations live in `src/server/modules/stripe/`.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |

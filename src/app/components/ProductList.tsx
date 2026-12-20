@@ -1,3 +1,4 @@
+import type { InferResponseType } from "hono/client";
 import {
   Pagination,
   PaginationContent,
@@ -13,11 +14,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ProductPage } from "@/server/stripe/types";
+import type { api } from "@/lib/api-client";
 import { PaymentModalButton } from "./PaymentModalButton";
 
 type ProductListProps = {
-  page: ProductPage;
+  page: InferResponseType<typeof api.products.$get, 200>;
 };
 
 const priceErrors = {

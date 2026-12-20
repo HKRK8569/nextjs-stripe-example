@@ -1,13 +1,16 @@
-import { getPrice, startPayment } from "@/server/modules/stripe/payments";
 import { listActiveProducts } from "@/server/modules/stripe/products";
 import { getJpyPrice } from "@/server/modules/stripe/schemas";
-import type { ProductPage } from "./types";
+import type { ProductQuery } from "./schema";
 
 const pageSize = 10;
 
-type ProductQuery = {
-  after?: string | string[];
-  before?: string | string[];
+type ProductPage = {
+  items: {
+    product: { id: string; name: string };
+    price: ReturnType<typeof getJpyPrice>;
+  }[];
+  previous?: string;
+  next?: string;
 };
 
 export async function getProductList({
@@ -39,18 +42,4 @@ export async function getProductList({
     previous: forward || (backward && has_more) ? data[0]?.id : undefined,
     next: backward || has_more ? data.at(-1)?.id : undefined,
   };
-}
-
-export async function createPaymentIntent(priceId: string) {
-  // 固定のデモユーザーで決済する（実運用ではログインユーザーに紐づくCustomerを使う）
-  const customerId = process.env.STRIPE_CUSTOMER_ID;
-  if (!customerId) throw new Error("STRIPE_CUSTOMER_ID is required");
-
-  const stripePrice = await getPrice(priceId);
-  if (!stripePrice) return;
-
-  const price = getJpyPrice(stripePrice);
-  if ("error" in price) return;
-
-  return startPayment(customerId, price.amount);
 }
