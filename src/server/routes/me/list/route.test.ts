@@ -26,12 +26,12 @@ vi.mock("@/server/modules/stripe/client", async (importOriginal) => ({
 
 const url = "http://localhost:3000/api/me/list";
 const rpc = { fetch: app.request };
-const pause = () =>
+const updateStatus = (status: string) =>
   PATCH(
     new Request(`${url}/12`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "paused" }),
+      body: JSON.stringify({ status }),
     })
   );
 const remove = () => DELETE(new Request(`${url}/12`, { method: "DELETE" }));
@@ -75,7 +75,8 @@ it("未ログインの全操作を拒否する", async () => {
   const responses = await Promise.all([
     app.request(url),
     app.request(url, { method: "POST" }),
-    pause(),
+    updateStatus("paused"),
+    updateStatus("active"),
     remove(),
     image(),
   ]);
@@ -209,14 +210,15 @@ it("4MiBを超える画像は保存しない", async () => {
   expect(mocks.create).not.toHaveBeenCalled();
 });
 
-it("他人の画像取得・停止・削除では存在を明かさず更新しない", async () => {
+it("他人の画像取得・停止・再開・削除では存在を明かさず更新しない", async () => {
   mocks.query.mockReset().mockImplementation(async (sql, params) => {
     if (sql.includes("stripe_customer")) return { rows: [["cus_a"]] };
     expect(params).toEqual(["cus_a", 12]);
     return { rows: [] };
   });
   expect((await image()).status).toBe(404);
-  expect((await pause()).status).toBe(404);
+  expect((await updateStatus("paused")).status).toBe(404);
+  expect((await updateStatus("active")).status).toBe(404);
   expect((await remove()).status).toBe(404);
   expect(mocks.update).not.toHaveBeenCalled();
 });
@@ -230,11 +232,23 @@ it("本人にだけWebPを返しキャッシュしない", async () => {
   expect(Buffer.from(await res.arrayBuffer())).toEqual(data);
 });
 
-it("出品停止時は商品を非公開にし、管理一覧に残す", async () => {
-  mocks.query.mockResolvedValueOnce({ rows: [[product.id]] });
-  expect((await pause()).status).toBe(204);
-  expect(mocks.update).toHaveBeenCalledWith(product.id, { active: false });
-  expect(mocks.query).toHaveBeenCalledTimes(2);
+it.each([
+  ["paused", false],
+  ["active", true],
+] as const)(
+  "出品状態を %s に変更し、管理一覧に残す",
+  async (status, active) => {
+    mocks.query.mockResolvedValueOnce({ rows: [[product.id]] });
+    expect((await updateStatus(status)).status).toBe(204);
+    expect(mocks.update).toHaveBeenCalledWith(product.id, { active });
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+  }
+);
+
+it("PATCHでは削除を指定できない", async () => {
+  expect((await updateStatus("deleted")).status).toBe(400);
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.query).toHaveBeenCalledTimes(1);
 });
 
 it("削除時は非公開にしてから本人の出品と画像を消す", async () => {
@@ -265,14 +279,20 @@ it("Stripeが商品作成を拒否したら仮登録した出品を削除する"
   }
 });
 
-it("非公開にできなかった場合は管理一覧と画像を残す", async () => {
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  try {
-    mocks.query.mockResolvedValueOnce({ rows: [[product.id]] });
-    mocks.update.mockRejectedValue(new Error("timeout"));
-    expect((await remove()).status).toBe(500);
-    expect(mocks.query).toHaveBeenCalledTimes(2);
-  } finally {
-    log.mockRestore();
+it.each([
+  ["削除", remove],
+  ["再開", () => updateStatus("active")],
+] as const)(
+  "Stripeで%sに失敗した場合は管理一覧と画像を残す",
+  async (_, request) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mocks.query.mockResolvedValueOnce({ rows: [[product.id]] });
+      mocks.update.mockRejectedValue(new Error("timeout"));
+      expect((await request()).status).toBe(500);
+      expect(mocks.query).toHaveBeenCalledTimes(2);
+    } finally {
+      log.mockRestore();
+    }
   }
-});
+);

@@ -19,7 +19,9 @@ const listingId = z
   .pipe(z.int32());
 export const listingParams = z.object({ id: listingId });
 export const listingQuery = z.object({ before: listingId.optional() });
-export const pauseListing = z.strictObject({ status: z.literal("paused") });
+export const listingUpdate = z.strictObject({
+  status: z.enum(["active", "paused"]),
+});
 
 export type NewListing = Omit<z.infer<typeof listingForm>, "thumbnail"> & {
   thumbnail: Buffer;

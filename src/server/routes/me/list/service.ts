@@ -3,10 +3,10 @@ import { db } from "@/db";
 import { listing, stripeCustomer } from "@/db/stripe-schema";
 import { isInvalidRequest } from "@/server/modules/stripe/client";
 import {
-  archiveProduct,
   createProduct,
   listProductsByIds,
   type Product,
+  setProductActive,
 } from "@/server/modules/stripe/products";
 import type { NewListing } from "./schema";
 
@@ -106,7 +106,7 @@ export class SellerListings {
     return row?.thumbnail;
   }
 
-  async withdraw(id: number, action: "pause" | "delete") {
+  async updateStatus(id: number, status: "active" | "paused" | "deleted") {
     const [row] = await db
       .select({ productId: listing.productId })
       .from(listing)
@@ -114,8 +114,8 @@ export class SellerListings {
     if (!row) return false;
 
     // 価格付き商品はStripeに残す。非公開にできるまでは管理情報を消さない。
-    await archiveProduct(row.productId);
-    if (action === "delete") await db.delete(listing).where(this.owned(id));
+    await setProductActive(row.productId, status === "active");
+    if (status === "deleted") await db.delete(listing).where(this.owned(id));
     return true;
   }
 }

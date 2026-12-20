@@ -58,6 +58,6 @@ export function createProduct(input: {
   });
 }
 
-export function archiveProduct(productId: string) {
-  return getStripe().products.update(productId, { active: false });
+export function setProductActive(productId: string, active: boolean) {
+  return getStripe().products.update(productId, { active });
 }

@@ -6,7 +6,7 @@ import {
   listingForm,
   listingParams,
   listingQuery,
-  pauseListing,
+  listingUpdate,
 } from "./schema";
 import type { SellerListings } from "./service";
 import { makeThumbnail, maxFileSize } from "./upload";
@@ -68,22 +68,22 @@ export const listings = new Hono<{ Variables: { seller: SellerListings } }>()
   .patch(
     "/:id",
     params,
-    zValidator("json", pauseListing, (result, c) => {
+    zValidator("json", listingUpdate, (result, c) => {
       if (!result.success)
-        return c.json({ error: "出品停止のみ指定できます。" }, 400);
+        return c.json({ error: "出品状態が不正です。" }, 400);
     }),
     async (c) => {
-      const found = await c.var.seller.withdraw(
+      const found = await c.var.seller.updateStatus(
         c.req.valid("param").id,
-        "pause"
+        c.req.valid("json").status
       );
       return found ? c.body(null, 204) : c.json(missing, 404);
     }
   )
   .delete("/:id", params, async (c) => {
-    const found = await c.var.seller.withdraw(
+    const found = await c.var.seller.updateStatus(
       c.req.valid("param").id,
-      "delete"
+      "deleted"
     );
     return found ? c.body(null, 204) : c.json(missing, 404);
   });
