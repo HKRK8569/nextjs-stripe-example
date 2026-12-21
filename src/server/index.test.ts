@@ -3,6 +3,16 @@ import { GET, POST } from "@/app/api/[[...route]]/route";
 import { api } from "@/lib/api-client";
 import { app } from "./index";
 
+const { session, query } = vi.hoisted(() => ({
+  session: vi.fn(),
+  query: vi.fn(),
+}));
+vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: session } } }));
+vi.mock("@/db", async () => {
+  const { drizzle } = await import("drizzle-orm/pg-proxy");
+  return { db: drizzle(query) };
+});
+
 const stripe = vi.hoisted(() => ({
   products: { list: vi.fn() },
   prices: { retrieve: vi.fn() },
@@ -21,7 +31,9 @@ vi.mock("stripe", () => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv("STRIPE_CUSTOMER_ID", "cus_demo");
+  session.mockResolvedValue({ user: { id: "user_buyer" } });
+  query.mockResolvedValueOnce({ rows: [["cus_buyer"]] });
+  query.mockResolvedValue({ rows: [] });
 });
 
 it("GET /api/products はページ移動を反映し、Stripeの内部情報を返さない", async () => {
@@ -30,6 +42,7 @@ it("GET /api/products はページ移動を反映し、Stripeの内部情報を�
       {
         id: "prod_11",
         name: "マグカップ",
+        description: "手作りの陶器製マグカップ",
         metadata: { private: "internal" },
         default_price: null,
       },
@@ -41,13 +54,21 @@ it("GET /api/products はページ移動を反映し、Stripeの内部情報を�
     new Request("http://localhost/api/products?after=prod_10")
   );
   expect(res.status).toBe(200);
+  expect(res.headers.get("Cache-Control")).toBe("private, no-store");
   expect(stripe.products.list).toHaveBeenCalledWith(
     expect.objectContaining({ starting_after: "prod_10" })
   );
   expect(await res.json()).toEqual({
+    viewer: "buyer",
     items: [
       {
-        product: { id: "prod_11", name: "マグカップ" },
+        product: {
+          id: "prod_11",
+          name: "マグカップ",
+          description: "手作りの陶器製マグカップ",
+        },
+        thumbnailUrl: null,
+        isOwn: false,
         price: { error: "missing" },
       },
     ],
@@ -55,10 +76,48 @@ it("GET /api/products はページ移動を反映し、Stripeの内部情報を�
   });
 });
 
-it("決済画面のRPCクライアントで価格IDを送信し、決済情報を取得できる", async () => {
+const requestPayment = () =>
+  api["payment-intents"].$post(
+    { json: { priceId: "price_test" } },
+    { fetch: app.request }
+  );
+
+it("未ログインの購入は拒否する", async () => {
+  session.mockResolvedValue(null);
+  expect((await requestPayment()).status).toBe(401);
+  expect(query).not.toHaveBeenCalled();
+  expect(stripe.prices.retrieve).not.toHaveBeenCalled();
+});
+
+it("購入者の顧客情報がなければ決済できない", async () => {
+  query.mockReset().mockResolvedValue({ rows: [] });
+  expect((await requestPayment()).status).toBe(409);
+  expect(stripe.prices.retrieve).not.toHaveBeenCalled();
+});
+
+it("自分の商品の価格IDを直接送っても決済を作成しない", async () => {
+  query.mockResolvedValueOnce({ rows: [["cus_buyer"]] });
   stripe.prices.retrieve.mockResolvedValue({
     id: "price_test",
-    product: { active: true },
+    product: { id: "prod_mine", active: true },
+    active: true,
+    type: "one_time",
+    currency: "jpy",
+    unit_amount: 500,
+  });
+  const response = await requestPayment();
+  expect(response.status).toBe(403);
+  expect(query.mock.calls[0][1]).toEqual(["user_buyer"]);
+  expect(query.mock.calls[1][1]).toEqual(["prod_mine"]);
+  expect(stripe.paymentIntents.create).not.toHaveBeenCalled();
+  expect(stripe.customerSessions.create).not.toHaveBeenCalled();
+});
+
+it("他の出品者の商品はログイン中の購入者の顧客IDで決済する", async () => {
+  query.mockResolvedValueOnce({ rows: [["cus_other"]] });
+  stripe.prices.retrieve.mockResolvedValue({
+    id: "price_test",
+    product: { id: "prod_other", active: true },
     active: true,
     type: "one_time",
     currency: "jpy",
@@ -69,17 +128,17 @@ it("決済画面のRPCクライアントで価格IDを送信し、決済情報�
     client_secret: "cs_test",
   });
 
-  const response = await api["payment-intents"].$post(
-    { json: { priceId: "price_test" } },
-    { fetch: app.request }
-  );
+  const response = await requestPayment();
   expect(response.status).toBe(201);
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(response.headers.get("Cache-Control")).toContain("no-store");
   expect(stripe.paymentIntents.create).toHaveBeenCalledWith({
     amount: 100,
     currency: "jpy",
-    customer: "cus_demo",
+    customer: "cus_buyer",
   });
+  expect(stripe.customerSessions.create).toHaveBeenCalledWith(
+    expect.objectContaining({ customer: "cus_buyer" })
+  );
   expect(await response.json()).toEqual({
     clientSecret: "pi_test",
     customerSessionClientSecret: "cs_test",

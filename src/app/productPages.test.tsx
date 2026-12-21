@@ -3,6 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "./page";
 
 const productsList = vi.hoisted(() => vi.fn());
+const { session, query } = vi.hoisted(() => ({
+  session: vi.fn(),
+  query: vi.fn(),
+}));
+vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: session } } }));
+vi.mock("@/db", async () => {
+  const { drizzle } = await import("drizzle-orm/pg-proxy");
+  return { db: drizzle(query) };
+});
 
 vi.mock("stripe", () => ({
   default: class {
@@ -25,7 +34,11 @@ const product = {
 };
 
 beforeEach(() => {
-  productsList.mockReset();
+  vi.resetAllMocks();
+  session.mockResolvedValue({ user: { id: "user_me" } });
+  query.mockImplementation(async (sql: string) => ({
+    rows: sql.includes("stripe_customer") ? [["cus_me"]] : [],
+  }));
 });
 
 describe("購入", () => {

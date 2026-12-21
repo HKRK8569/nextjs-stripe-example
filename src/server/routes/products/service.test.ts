@@ -3,7 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   StripeInvalidRequestError: class extends Error {},
   productsList: vi.fn(),
+  query: vi.fn(),
 }));
+
+vi.mock("@/db", async () => {
+  const { drizzle } = await import("drizzle-orm/pg-proxy");
+  return { db: drizzle(mocks.query) };
+});
 
 vi.mock("stripe", () => ({
   default: class {
@@ -18,6 +24,7 @@ import { getProductList } from "./service";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.query.mockResolvedValue({ rows: [] });
 });
 
 const price = {
@@ -33,6 +40,7 @@ describe("getProductList", () => {
     const product = {
       id: "prod_test",
       name: "テスト商品",
+      description: "商品の概要",
       default_price: { ...price, unit_amount: 100 },
     };
     mocks.productsList.mockResolvedValue({ data: [product], has_more: false });
@@ -48,7 +56,13 @@ describe("getProductList", () => {
     expect(result.next).toBeUndefined();
     expect(result.items).toEqual([
       {
-        product: { id: product.id, name: product.name },
+        product: {
+          id: product.id,
+          name: product.name,
+          description: product.description,
+        },
+        thumbnailUrl: null,
+        isOwn: false,
         price: { id: "price_test", amount: 100 },
       },
     ]);
@@ -66,7 +80,9 @@ describe("getProductList", () => {
 
     expect(result.items).toEqual([
       {
-        product: { id: product.id, name: product.name },
+        product: { id: product.id, name: product.name, description: null },
+        thumbnailUrl: null,
+        isOwn: false,
         price: { error: "missing" },
       },
     ]);
@@ -148,6 +164,24 @@ describe("getProductList", () => {
       limit: 10,
       expand: ["data.default_price"],
     });
+  });
+
+  it("カーソルが無効でも先頭の自分の出品を判定する", async () => {
+    const image = "https://example.com/cup.webp";
+    mocks.productsList
+      .mockResolvedValueOnce({ data: [], has_more: false })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: "prod_1",
+            images: [image],
+            metadata: { sellerCustomerId: "cus_me" },
+          },
+        ],
+        has_more: false,
+      });
+    const page = await getProductList({ after: "prod_10" }, "cus_me");
+    expect(page.items[0]).toMatchObject({ isOwn: true, thumbnailUrl: image });
   });
 
   it("ページ移動に関係のない通信エラーは呼び出し元に返す", async () => {

@@ -1,4 +1,5 @@
 import { createMiddleware } from "hono/factory";
+import { auth } from "@/lib/auth";
 
 export const requireAuth = createMiddleware<{ Variables: { userId: string } }>(
   async (c, next) => {
@@ -12,8 +13,6 @@ export const requireAuth = createMiddleware<{ Variables: { userId: string } }>(
       return c.json({ error: "送信元が不正です。" }, 403);
     }
 
-    // 公開APIでは認証やDBを初期化しない。
-    const { auth } = await import("@/lib/auth");
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.json({ error: "ログインしてください。" }, 401);
 

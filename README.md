@@ -9,9 +9,11 @@ pnpm install --frozen-lockfile
 pnpm test
 ```
 
-Set `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, and `STRIPE_CUSTOMER_ID` in `.env.local` using the same Stripe test environment. Then start the development server.
+Configure PostgreSQL, Better Auth and Google OAuth in `.env` using `.env_example`. Set `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` for the same Stripe test environment. Use test data only.
 
 ```bash
+docker compose up -d --wait
+pnpm db:migrate
 pnpm dev
 ```
 
@@ -25,19 +27,17 @@ Each endpoint group in `src/server/routes/` keeps its Hono handlers in `route.ts
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /api/products` | Optional `after` or `before` product ID | Up to 10 products with prices and pagination cursors |
-| `POST /api/payment-intents` | JSON body `{"priceId":"price_..."}` | PaymentIntent and CustomerSession client secrets |
+| `GET /api/products` | Optional `after` or `before` product ID | Up to 10 active products with names, descriptions, prices, thumbnail URLs, ownership flags, viewer status and pagination cursors |
+| `POST /api/payment-intents` | Signed-in buyer, JSON body `{"priceId":"price_..."}` | PaymentIntent and CustomerSession client secrets for the buyer. Buying your own listing returns HTTP 403 |
 | `GET /api/me/list` | Optional `before` listing ID | Up to 20 of the seller's active and paused listings, plus the next cursor |
 | `POST /api/me/list` | Multipart form with `title`, `description`, `price` in yen and a `thumbnail` file | Created listing with HTTP 201 |
 | `GET /api/me/list/:id/thumbnail` | Listing ID | Private WebP thumbnail |
 | `PATCH /api/me/list/:id` | JSON body `{"status":"paused"}` | Stops sales and retains the listing, HTTP 204 |
 | `DELETE /api/me/list/:id` | Listing ID | Archives the Stripe product and deletes the listing and thumbnail, HTTP 204 |
 
-For seller routes, configure PostgreSQL, Better Auth and Google OAuth using `.env_example` and run `pnpm db:migrate`. Each request uses the Stripe Customer linked to the signed-in user. Upload a JPEG, PNG or WebP file up to 4 MiB and 25 megapixels.
+Anyone can browse active listings. Buying and selling require a Stripe Customer linked to the signed-in user. Upload a JPEG, PNG or WebP file up to 4 MiB and 25 megapixels. The public list includes a small WebP preview for active listings. The seller's thumbnail endpoint remains private.
 
 Use the typed RPC client in `src/lib/api-client.ts`. The server-rendered home page uses `app.request` to call the same routes in process.
-
-The payment endpoint uses the shared demo customer configured by `STRIPE_CUSTOMER_ID`. Use test data only. All visitors share that customer's saved payment methods.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

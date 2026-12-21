@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   StripeInvalidRequestError: class extends Error {},
+  query: vi.fn(),
   pricesRetrieve: vi.fn(),
   paymentIntentsCreate: vi.fn(),
   customerSessionsCreate: vi.fn(),
 }));
+
+vi.mock("@/db", async () => {
+  const { drizzle } = await import("drizzle-orm/pg-proxy");
+  return { db: drizzle(mocks.query) };
+});
 
 vi.mock("stripe", () => ({
   default: class {
@@ -28,7 +34,7 @@ import { createPaymentIntent } from "./service";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("STRIPE_CUSTOMER_ID", "cus_test123");
+  mocks.query.mockResolvedValue({ rows: [["cus_seller"]] });
 });
 
 const price = {
@@ -40,7 +46,10 @@ const price = {
 };
 
 describe("createPaymentIntent", () => {
-  const purchasablePrice = { ...price, product: { active: true } };
+  const purchasablePrice = {
+    ...price,
+    product: { id: "prod_other", active: true },
+  };
 
   it("50円でPaymentIntentとCustomerSessionを作成し、両方のclient_secretを返す", async () => {
     mocks.pricesRetrieve.mockResolvedValue(purchasablePrice);
@@ -51,7 +60,7 @@ describe("createPaymentIntent", () => {
       client_secret: "cuss_secret",
     });
 
-    const result = await createPaymentIntent("price_test");
+    const result = await createPaymentIntent("price_test", "cus_test123");
 
     expect(mocks.pricesRetrieve).toHaveBeenCalledWith("price_test", {
       expand: ["product"],
@@ -70,12 +79,19 @@ describe("createPaymentIntent", () => {
     });
   });
 
-  it("STRIPE_CUSTOMER_IDの設定漏れはサーバーエラーにする", async () => {
-    vi.stubEnv("STRIPE_CUSTOMER_ID", "");
-    await expect(createPaymentIntent("price_test")).rejects.toThrow(
-      "STRIPE_CUSTOMER_ID"
-    );
+  it("出品者の情報がStripeにだけ残っている場合も自分の商品は購入できない", async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+    mocks.pricesRetrieve.mockResolvedValue({
+      ...purchasablePrice,
+      product: {
+        id: "prod_mine",
+        active: true,
+        metadata: { sellerCustomerId: "cus_test123" },
+      },
+    });
+    expect(await createPaymentIntent("price_test", "cus_test123")).toBe("own");
     expect(mocks.paymentIntentsCreate).not.toHaveBeenCalled();
+    expect(mocks.customerSessionsCreate).not.toHaveBeenCalled();
   });
 
   it("存在しない価格IDは決済対象外として扱う", async () => {
@@ -84,7 +100,9 @@ describe("createPaymentIntent", () => {
         code: "resource_missing",
       })
     );
-    expect(await createPaymentIntent("price_gone")).toBeUndefined();
+    expect(
+      await createPaymentIntent("price_gone", "cus_test123")
+    ).toBeUndefined();
     expect(mocks.paymentIntentsCreate).not.toHaveBeenCalled();
   });
 
@@ -105,7 +123,7 @@ describe("createPaymentIntent", () => {
   ])("決済対象外の価格 %j では決済を作成しない", async (invalid) => {
     mocks.pricesRetrieve.mockResolvedValue({ ...purchasablePrice, ...invalid });
 
-    const result = await createPaymentIntent("price_test");
+    const result = await createPaymentIntent("price_test", "cus_test123");
 
     expect(result).toBeUndefined();
     expect(mocks.paymentIntentsCreate).not.toHaveBeenCalled();
@@ -116,9 +134,9 @@ describe("createPaymentIntent", () => {
     mocks.pricesRetrieve.mockResolvedValue(purchasablePrice);
     mocks.paymentIntentsCreate.mockResolvedValue({ client_secret: null });
 
-    await expect(createPaymentIntent("price_test")).rejects.toThrow(
-      "Missing PaymentIntent client secret"
-    );
+    await expect(
+      createPaymentIntent("price_test", "cus_test123")
+    ).rejects.toThrow("Missing PaymentIntent client secret");
     expect(mocks.customerSessionsCreate).not.toHaveBeenCalled();
   });
 });

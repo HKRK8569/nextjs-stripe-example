@@ -1,14 +1,11 @@
+import { getSellerId, isOwnProduct } from "@/server/modules/listings";
 import {
   getPriceWithProduct,
   startPayment,
 } from "@/server/modules/stripe/payments";
 import { getJpyPrice } from "@/server/modules/stripe/schemas";
 
-export async function createPaymentIntent(priceId: string) {
-  // 固定のデモユーザーで決済する（実運用ではログインユーザーに紐づくCustomerを使う）
-  const customerId = process.env.STRIPE_CUSTOMER_ID;
-  if (!customerId) throw new Error("STRIPE_CUSTOMER_ID is required");
-
+export async function createPaymentIntent(priceId: string, customerId: string) {
   const stripePrice = await getPriceWithProduct(priceId);
   if (!stripePrice) return;
 
@@ -18,6 +15,10 @@ export async function createPaymentIntent(priceId: string) {
 
   const price = getJpyPrice(stripePrice);
   if ("error" in price) return;
+
+  // 価格IDを直接指定された場合も、Stripeから取得した商品の所有者を確認する。
+  const sellerId = await getSellerId(product.id);
+  if (isOwnProduct(product, sellerId, customerId)) return "own";
 
   return startPayment(customerId, price.amount);
 }

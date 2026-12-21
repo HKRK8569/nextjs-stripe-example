@@ -1,3 +1,4 @@
+import { getListingPreviews, isOwnProduct } from "@/server/modules/listings";
 import { listActiveProducts } from "@/server/modules/stripe/products";
 import { getJpyPrice } from "@/server/modules/stripe/schemas";
 import type { ProductQuery } from "./schema";
@@ -6,17 +7,34 @@ const pageSize = 10;
 
 type ProductPage = {
   items: {
-    product: { id: string; name: string };
+    product: { id: string; name: string; description: string | null };
+    thumbnailUrl: string | null;
+    isOwn: boolean;
     price: ReturnType<typeof getJpyPrice>;
   }[];
   previous?: string;
   next?: string;
 };
 
-export async function getProductList({
-  after,
-  before,
-}: ProductQuery = {}): Promise<ProductPage> {
+// 公開中の商品だけに小さな画像を添付し、出品者用の画像APIは非公開のままにする。
+async function previewUrl(thumbnail: Buffer) {
+  const { default: sharp } = await import("sharp");
+  try {
+    const preview = await sharp(thumbnail)
+      .resize(480, 360, { withoutEnlargement: true })
+      .webp()
+      .toBuffer();
+    return `data:image/webp;base64,${preview.toString("base64")}`;
+  } catch {
+    // 画像が破損していても他の商品を表示できるようにする。
+    return null;
+  }
+}
+
+export async function getProductList(
+  { after, before }: ProductQuery = {},
+  customerId?: string
+): Promise<ProductPage> {
   const forward = typeof after === "string" && !!after && !before;
   const backward = typeof before === "string" && !!before && !after;
   const result = await listActiveProducts({
@@ -27,14 +45,29 @@ export async function getProductList({
 
   // カーソルが無効、または移動先が空になった場合は先頭に戻す。
   if (!result || ((forward || backward) && !result.data.length)) {
-    return getProductList();
+    return getProductList({}, customerId);
   }
 
   const { data, has_more } = result;
-  const items = data.map((product) => ({
-    product: { id: product.id, name: product.name },
-    price: getJpyPrice(product.default_price),
-  }));
+  if (!data.length) return { items: [] };
+  const listings = await getListingPreviews(data.map((product) => product.id));
+  const items = await Promise.all(
+    data.map(async (product) => {
+      const row = listings.get(product.id);
+      const image = product.images?.[0];
+      const preview = row ? await previewUrl(row.thumbnail) : null;
+      return {
+        product: {
+          id: product.id,
+          name: product.name,
+          description: product.description?.trim() || null,
+        },
+        price: getJpyPrice(product.default_price),
+        thumbnailUrl: preview ?? (image?.startsWith("https://") ? image : null),
+        isOwn: isOwnProduct(product, row?.customerId, customerId),
+      };
+    })
+  );
 
   // has_more はリクエストで指定した方向に続きがあるかを表す。
   return {

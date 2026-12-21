@@ -1,6 +1,7 @@
 import { and, desc, eq, lt } from "drizzle-orm";
 import { db } from "@/db";
-import { listing, stripeCustomer } from "@/db/stripe-schema";
+import { listing } from "@/db/stripe-schema";
+import { getCustomerId } from "@/server/modules/listings";
 import { isInvalidRequest } from "@/server/modules/stripe/client";
 import {
   createProduct,
@@ -28,11 +29,8 @@ export class SellerListings {
   private constructor(private readonly customerId: string) {}
 
   static async forUser(userId: string) {
-    const [seller] = await db
-      .select({ customerId: stripeCustomer.customerId })
-      .from(stripeCustomer)
-      .where(eq(stripeCustomer.userId, userId));
-    return seller ? new SellerListings(seller.customerId) : null;
+    const customerId = await getCustomerId(userId);
+    return customerId ? new SellerListings(customerId) : null;
   }
 
   private owned(id: number) {
