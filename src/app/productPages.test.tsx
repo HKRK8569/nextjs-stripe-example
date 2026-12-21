@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "./page";
 
@@ -6,6 +7,9 @@ const productsList = vi.hoisted(() => vi.fn());
 const { session, query } = vi.hoisted(() => ({
   session: vi.fn(),
   query: vi.fn(),
+}));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ cookie: "session=test" }),
 }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: session } } }));
 vi.mock("@/db", async () => {
@@ -24,6 +28,7 @@ vi.mock("@stripe/stripe-js", () => ({ loadStripe: () => null }));
 const product = {
   id: "prod_11",
   name: "サンプル商品",
+  description: "軽くて持ち運びやすい商品です。",
   default_price: {
     id: "price_11",
     active: true,
@@ -51,7 +56,7 @@ describe("購入", () => {
     );
   }
 
-  it("商品と操作ボタンを表示し、前後のページにリンクする", async () => {
+  it("商品カードにタイトル・概要・価格と購入ボタンを表示し、前後のページにリンクする", async () => {
     productsList.mockResolvedValue({ data: [product], has_more: true });
 
     const html = await renderPage({ after: "prod_10" });
@@ -59,7 +64,9 @@ describe("購入", () => {
     expect(productsList).toHaveBeenCalledWith(
       expect.objectContaining({ starting_after: "prod_10" })
     );
-    expect(html).toContain("サンプル商品");
+    expect(html).toContain("サンプル商品</h2>");
+    expect(html).toContain(product.description);
+    expect(html).toContain("画像なし");
     expect(html).toContain("1,200円");
     expect(html).toContain(">購入</button>");
     expect(html).not.toContain("商品管理");
@@ -67,6 +74,55 @@ describe("購入", () => {
     expect(html).not.toContain(' disabled=""');
     expect(html).toContain('href="?before=prod_11"');
     expect(html).toContain('href="?after=prod_11"');
+  });
+
+  it("公開中の自分と他人の出品を画像付きで表示し、他人の出品だけ購入できる", async () => {
+    const thumbnail = await sharp({
+      create: { width: 320, height: 320, channels: 3, background: "green" },
+    })
+      .webp()
+      .toBuffer();
+    query.mockResolvedValueOnce({ rows: [["cus_me"]] }).mockResolvedValueOnce({
+      rows: [
+        ["prod_other", "cus_other", thumbnail],
+        [product.id, "cus_me", thumbnail],
+      ],
+    });
+    productsList.mockResolvedValue({
+      data: [
+        product,
+        {
+          ...product,
+          id: "prod_other",
+          name: "他の人の商品",
+          description: null,
+        },
+      ],
+      has_more: false,
+    });
+    const html = await renderPage();
+    expect(session.mock.calls[0][0].headers.get("cookie")).toBe("session=test");
+    expect(query.mock.calls[1][1]).toEqual([product.id, "prod_other"]);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(html.match(/src="data:image\/webp;base64,/g)).toHaveLength(2);
+    expect(html).not.toContain("/api/me/list");
+    expect(html).not.toContain("cus_");
+    const rows = html.split("</li>");
+    expect(rows[0]).toContain(product.description);
+    expect(rows[0]).toContain("自分の出品");
+    expect(rows[0]).not.toContain(">購入</button>");
+    expect(rows[1]).toContain("他の人の商品");
+    expect(rows[1]).not.toContain(product.description);
+    expect(rows[1]).toContain(">購入</button>");
+  });
+
+  it("未ログインでも一覧を閲覧でき、購入にはログインを促す", async () => {
+    session.mockResolvedValue(null);
+    productsList.mockResolvedValue({ data: [product], has_more: false });
+    const html = await renderPage();
+    expect(html).toContain(product.name);
+    expect(html).toContain("ログインしてください");
+    expect(html).not.toContain(">購入</button>");
   });
 
   it("先頭では前へ、末尾では次へをリンクにしない", async () => {

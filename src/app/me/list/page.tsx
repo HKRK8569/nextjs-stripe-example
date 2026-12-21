@@ -16,7 +16,7 @@ export type Listing = Listings["items"][number];
 export default function ListingPage() {
   const { data: session, isPending, error } = authClient.useSession();
   return (
-    <main className="space-y-6">
+    <main className="mx-auto max-w-2xl space-y-6">
       <title>商品管理</title>
       <Link
         href="/"

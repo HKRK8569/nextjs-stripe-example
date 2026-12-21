@@ -9,7 +9,7 @@ export default function RootLayout({
   return (
     <html lang="ja" className="min-h-screen">
       <body>
-        <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-14">
+        <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-14">
           <header className="mb-4 flex min-h-9 items-center justify-end gap-3">
             <AccountMenu
               googleEnabled={Boolean(
