@@ -1,15 +1,15 @@
 import { z } from "zod";
-import { MIN_CARD_AMOUNT_JPY } from "@/server/modules/stripe/constants";
+import { listingLimits } from "@/lib/listing-limits";
 
 export const listingForm = z.strictObject({
-  title: z.string().trim().min(1).max(250),
-  description: z.string().trim().min(1).max(5000),
+  title: z.string().trim().min(1).max(listingLimits.title),
+  description: z.string().trim().min(1).max(listingLimits.description),
   price: z
     .string()
     .regex(/^\d+$/)
     .transform(Number)
-    .pipe(z.int().min(MIN_CARD_AMOUNT_JPY).max(99_999_999)),
-  thumbnail: z.file().min(1).mime(["image/jpeg", "image/png", "image/webp"]),
+    .pipe(z.int().min(listingLimits.minPrice).max(listingLimits.maxPrice)),
+  thumbnail: z.file().min(1).mime(listingLimits.imageTypes),
 });
 
 const listingId = z

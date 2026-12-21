@@ -1,4 +1,6 @@
-export const maxFileSize = 4 * 1024 * 1024;
+import { listingLimits } from "@/lib/listing-limits";
+
+export const maxFileSize = listingLimits.fileSize;
 
 export async function makeThumbnail(file: File) {
   const { default: sharp } = await import("sharp");
