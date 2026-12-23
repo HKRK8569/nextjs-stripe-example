@@ -77,3 +77,17 @@ export async function createCustomerSession(customerId: string) {
 
   return { customerSessionClientSecret: customerSession.client_secret };
 }
+
+// 支払失敗後も同じclient_secretで再決済できるため、取り消しを確認してから再購入を許可する。
+export async function cancelUnpaidIntent(id: string) {
+  const stripe = getStripe();
+  const intent = await stripe.paymentIntents.retrieve(id);
+  if (intent.status === "canceled") return true;
+  if (
+    intent.status !== "requires_payment_method" &&
+    intent.status !== "requires_confirmation"
+  )
+    return false;
+  const canceled = await stripe.paymentIntents.cancel(id);
+  return canceled.status === "canceled";
+}
