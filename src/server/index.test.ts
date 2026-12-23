@@ -16,7 +16,7 @@ vi.mock("@/db", async () => {
 const stripe = vi.hoisted(() => ({
   products: { list: vi.fn() },
   prices: { retrieve: vi.fn() },
-  paymentIntents: { create: vi.fn(), retrieve: vi.fn() },
+  paymentIntents: { create: vi.fn(), retrieve: vi.fn(), cancel: vi.fn() },
   customerSessions: { create: vi.fn() },
 }));
 
@@ -69,6 +69,7 @@ it("GET /api/products はページ移動を反映し、Stripeの内部情報を�
         },
         thumbnailUrl: null,
         isOwn: false,
+        purchaseStatus: null,
         price: { error: "missing" },
       },
     ],
@@ -237,6 +238,67 @@ it("Stripeの例外メッセージをレスポンスに含めない", async () =
   } finally {
     log.mockRestore();
   }
+});
+
+it.each([
+  [null, "pending"],
+  [new Date().toISOString(), "purchased"],
+])("購入状態を本人の商品に限定して返す (%s)", async (purchasedAt, status) => {
+  query.mockResolvedValueOnce({
+    rows: [
+      [1, "cus_buyer", "prod_test", "pi_test", 100, new Date(), purchasedAt],
+    ],
+  });
+  const response = await api["payment-intents"].status.$post(
+    { json: { productId: "prod_test" } },
+    { fetch: app.request }
+  );
+  expect(response.status).toBe(200);
+  expect(query.mock.calls[1][1]).toEqual(["cus_buyer", "prod_test"]);
+  expect(await response.json()).toEqual({ status });
+});
+
+it("他の購入者の購入状態は指定できない", async () => {
+  const response = await app.request("/api/payment-intents/status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ productId: "prod_test", customerId: "cus_other" }),
+  });
+  expect(response.status).toBe(400);
+  expect(query).toHaveBeenCalledTimes(1);
+});
+
+it.each(["succeeded", "processing", "requires_action"])(
+  "30分経過してもStripeの状態が%sなら再購入を許可しない",
+  async (status) => {
+    query.mockResolvedValueOnce({
+      rows: [[1, "cus_buyer", "prod_test", "pi_test", 100, new Date(0), null]],
+    });
+    stripe.paymentIntents.retrieve.mockResolvedValue({ status });
+    const response = await api["payment-intents"].status.$post(
+      { json: { productId: "prod_test" } },
+      { fetch: app.request }
+    );
+    expect(await response.json()).toEqual({ status: "pending" });
+    expect(stripe.paymentIntents.cancel).not.toHaveBeenCalled();
+  }
+);
+
+it("30分以上放置された未決済の注文は取り消して再購入できる", async () => {
+  query.mockResolvedValueOnce({
+    rows: [[1, "cus_buyer", "prod_test", "pi_test", 100, new Date(0), null]],
+  });
+  stripe.paymentIntents.retrieve.mockResolvedValue({
+    status: "requires_payment_method",
+  });
+  stripe.paymentIntents.cancel.mockResolvedValue({ status: "canceled" });
+  const response = await api["payment-intents"].status.$post(
+    { json: { productId: "prod_test" } },
+    { fetch: app.request }
+  );
+  expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_test");
+  expect(query.mock.calls[2][0]).toContain('delete from "purchase"');
+  expect(await response.json()).toEqual({ status: null });
 });
 
 it("決済APIの応答を受け取れなかった場合は同じ試行IDで再開できる", async () => {

@@ -7,3 +7,8 @@ export const paymentBody = z.strictObject({
     .regex(/^price_[a-zA-Z0-9_]+$/)
     .max(255),
 });
+
+export const statusBody = z.strictObject({
+  productId: z.string().min(1).max(255),
+  failedIntentId: z.string().startsWith("pi_").max(255).optional(),
+});

@@ -2,8 +2,9 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { requireAuth } from "@/server/middleware/auth";
 import { getCustomerId } from "@/server/modules/listings";
+import { checkPurchase } from "@/server/modules/purchases";
 import { createCustomerSession } from "@/server/modules/stripe/payments";
-import { paymentBody } from "./schema";
+import { paymentBody, statusBody } from "./schema";
 import { createPaymentIntent } from "./service";
 
 export const paymentIntents = new Hono<{ Variables: { customerId: string } }>()
@@ -17,6 +18,15 @@ export const paymentIntents = new Hono<{ Variables: { customerId: string } }>()
   })
   .post("/session", async (c) => {
     return c.json(await createCustomerSession(c.var.customerId), 201);
+  })
+  .post("/status", zValidator("json", statusBody), async (c) => {
+    const { productId, failedIntentId } = c.req.valid("json");
+    const status = await checkPurchase(
+      c.var.customerId,
+      productId,
+      failedIntentId
+    );
+    return c.json({ status });
   })
   .post(
     "/",

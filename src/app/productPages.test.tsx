@@ -103,7 +103,12 @@ describe("購入", () => {
     const html = await renderPage();
     expect(session.mock.calls[0][0].headers.get("cookie")).toBe("session=test");
     expect(query.mock.calls[1][1]).toEqual([product.id, "prod_other"]);
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(query.mock.calls[2][1]).toEqual([
+      "cus_me",
+      product.id,
+      "prod_other",
+    ]);
     expect(html.match(/src="data:image\/webp;base64,/g)).toHaveLength(2);
     expect(html).not.toContain("/api/me/list");
     expect(html).not.toContain("cus_");

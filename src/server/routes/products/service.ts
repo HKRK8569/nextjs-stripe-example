@@ -1,4 +1,8 @@
 import { getListingPreviews, isOwnProduct } from "@/server/modules/listings";
+import {
+  getPurchaseStatuses,
+  type PurchaseStatus,
+} from "@/server/modules/purchases";
 import { listActiveProducts } from "@/server/modules/stripe/products";
 import { getJpyPrice } from "@/server/modules/stripe/schemas";
 import type { ProductQuery } from "./schema";
@@ -10,6 +14,7 @@ type ProductPage = {
     product: { id: string; name: string; description: string | null };
     thumbnailUrl: string | null;
     isOwn: boolean;
+    purchaseStatus: PurchaseStatus | null;
     price: ReturnType<typeof getJpyPrice>;
   }[];
   previous?: string;
@@ -50,7 +55,11 @@ export async function getProductList(
 
   const { data, has_more } = result;
   if (!data.length) return { items: [] };
-  const listings = await getListingPreviews(data.map((product) => product.id));
+  const productIds = data.map((product) => product.id);
+  const [listings, purchases] = await Promise.all([
+    getListingPreviews(productIds),
+    customerId ? getPurchaseStatuses(customerId, productIds) : undefined,
+  ]);
   const items = await Promise.all(
     data.map(async (product) => {
       const row = listings.get(product.id);
@@ -65,6 +74,7 @@ export async function getProductList(
         price: getJpyPrice(product.default_price),
         thumbnailUrl: preview ?? (image?.startsWith("https://") ? image : null),
         isOwn: isOwnProduct(product, row?.customerId, customerId),
+        purchaseStatus: purchases?.get(product.id) ?? null,
       };
     })
   );

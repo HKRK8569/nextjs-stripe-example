@@ -63,6 +63,7 @@ describe("getProductList", () => {
         },
         thumbnailUrl: null,
         isOwn: false,
+        purchaseStatus: null,
         price: { id: "price_test", amount: 100 },
       },
     ]);
@@ -83,6 +84,7 @@ describe("getProductList", () => {
         product: { id: product.id, name: product.name, description: null },
         thumbnailUrl: null,
         isOwn: false,
+        purchaseStatus: null,
         price: { error: "missing" },
       },
     ]);
