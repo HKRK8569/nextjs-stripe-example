@@ -16,7 +16,7 @@ vi.mock("@/db", async () => {
 const stripe = vi.hoisted(() => ({
   products: { list: vi.fn() },
   prices: { retrieve: vi.fn() },
-  paymentIntents: { create: vi.fn() },
+  paymentIntents: { create: vi.fn(), retrieve: vi.fn() },
   customerSessions: { create: vi.fn() },
 }));
 
@@ -117,32 +117,77 @@ it("他の出品者の商品はログイン中の購入者の顧客IDで決済�
   query.mockResolvedValueOnce({ rows: [["cus_other"]] });
   stripe.prices.retrieve.mockResolvedValue({
     id: "price_test",
-    product: { id: "prod_other", active: true },
+    product: { id: "prod_other", name: "マグカップ", active: true },
     active: true,
     type: "one_time",
     currency: "jpy",
     unit_amount: 100,
   });
-  stripe.paymentIntents.create.mockResolvedValue({ client_secret: "pi_test" });
-  stripe.customerSessions.create.mockResolvedValue({
-    client_secret: "cs_test",
+  query
+    .mockResolvedValueOnce({ rows: [[1]] })
+    .mockResolvedValueOnce({ rows: [[1]] });
+  stripe.paymentIntents.create.mockResolvedValue({
+    id: "pi_test",
+    client_secret: "pi_test_secret",
   });
 
   const response = await requestPayment();
   expect(response.status).toBe(201);
   expect(response.headers.get("Cache-Control")).toContain("no-store");
-  expect(stripe.paymentIntents.create).toHaveBeenCalledWith({
-    amount: 100,
-    currency: "jpy",
-    customer: "cus_buyer",
+  expect(stripe.paymentIntents.create).toHaveBeenCalledWith(
+    {
+      amount: 100,
+      currency: "jpy",
+      customer: "cus_buyer",
+      metadata: {
+        productId: "prod_other",
+        productName: "マグカップ",
+        attemptId: expect.any(String),
+      },
+    },
+    expect.objectContaining({
+      idempotencyKey: expect.stringMatching(/^purchase:cus_buyer:/),
+    })
+  );
+  expect(query.mock.calls[2][1]).toEqual(["cus_buyer", "prod_other", 100]);
+  expect(query.mock.calls[3][1]).toEqual(["pi_test", 1]);
+  expect(await response.json()).toEqual({
+    paymentIntentId: "pi_test",
+    clientSecret: "pi_test_secret",
   });
+});
+
+it("入力画面の表示ではCustomerSessionのみを作り購入を開始しない", async () => {
+  stripe.customerSessions.create.mockResolvedValue({
+    client_secret: "cs_test",
+  });
+  const response = await app.request("/api/payment-intents/session", {
+    method: "POST",
+  });
+  expect(response.status).toBe(201);
   expect(stripe.customerSessions.create).toHaveBeenCalledWith(
     expect.objectContaining({ customer: "cus_buyer" })
   );
   expect(await response.json()).toEqual({
-    clientSecret: "pi_test",
     customerSessionClientSecret: "cs_test",
   });
+  expect(stripe.paymentIntents.create).not.toHaveBeenCalled();
+  expect(query).toHaveBeenCalledTimes(1);
+});
+
+it("購入中・購入済みと競合した場合は新しい決済を作らず409を返す", async () => {
+  stripe.prices.retrieve.mockResolvedValue({
+    id: "price_test",
+    product: { id: "prod_other", name: "マグカップ", active: true },
+    active: true,
+    type: "one_time",
+    currency: "jpy",
+    unit_amount: 100,
+  });
+  const response = await requestPayment();
+  expect(response.status).toBe(409);
+  expect(query.mock.calls[2][0]).toContain("on conflict do nothing");
+  expect(stripe.paymentIntents.create).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -150,6 +195,7 @@ it.each([
   "{}",
   JSON.stringify({ priceId: "" }),
   JSON.stringify({ priceId: "invalid" }),
+  JSON.stringify({ priceId: "price_test", attemptId: "invalid" }),
   JSON.stringify({ priceId: "price_test", amount: 1 }),
   JSON.stringify({ priceId: "price_test", customer: "cus_other" }),
 ])(
@@ -191,4 +237,40 @@ it("Stripeの例外メッセージをレスポンスに含めない", async () =
   } finally {
     log.mockRestore();
   }
+});
+
+it("決済APIの応答を受け取れなかった場合は同じ試行IDで再開できる", async () => {
+  const attemptId = crypto.randomUUID();
+  stripe.prices.retrieve.mockResolvedValue({
+    id: "price_test",
+    product: { id: "prod_other", name: "マグカップ", active: true },
+    active: true,
+    type: "one_time",
+    currency: "jpy",
+    unit_amount: 100,
+  });
+  query
+    .mockResolvedValueOnce({ rows: [["cus_seller"]] })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [["pi_original"]] });
+  stripe.paymentIntents.retrieve.mockResolvedValue({
+    id: "pi_original",
+    status: "requires_payment_method",
+    client_secret: "pi_secret",
+    customer: "cus_buyer",
+    amount: 100,
+    currency: "jpy",
+    metadata: { attemptId, productId: "prod_other" },
+  });
+  const response = await api["payment-intents"].$post(
+    { json: { priceId: "price_test", attemptId } },
+    { fetch: app.request }
+  );
+  expect(response.status).toBe(201);
+  expect(await response.json()).toEqual({
+    paymentIntentId: "pi_original",
+    clientSecret: "pi_secret",
+  });
+  expect(stripe.paymentIntents.create).not.toHaveBeenCalled();
+  expect(query.mock.calls[3][1]).toEqual(["cus_buyer", "prod_other"]);
 });

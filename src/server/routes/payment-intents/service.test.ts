@@ -34,7 +34,9 @@ import { createPaymentIntent } from "./service";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.query.mockResolvedValue({ rows: [["cus_seller"]] });
+  mocks.query.mockImplementation(async (sql: string) => ({
+    rows: sql.includes('"listing"') ? [["cus_seller"]] : [[1]],
+  }));
 });
 
 const price = {
@@ -48,34 +50,46 @@ const price = {
 describe("createPaymentIntent", () => {
   const purchasablePrice = {
     ...price,
-    product: { id: "prod_other", active: true },
+    product: { id: "prod_other", name: "カップ", active: true },
   };
 
-  it("50円でPaymentIntentとCustomerSessionを作成し、両方のclient_secretを返す", async () => {
+  it("50円の決済を購入者・商品に紐付けてからclient_secretを返す", async () => {
     mocks.pricesRetrieve.mockResolvedValue(purchasablePrice);
     mocks.paymentIntentsCreate.mockResolvedValue({
+      id: "pi_test",
       client_secret: "pi_secret",
     });
-    mocks.customerSessionsCreate.mockResolvedValue({
-      client_secret: "cuss_secret",
-    });
 
-    const result = await createPaymentIntent("price_test", "cus_test123");
+    const attemptId = crypto.randomUUID();
+    const result = await createPaymentIntent(
+      "price_test",
+      "cus_test123",
+      attemptId
+    );
 
     expect(mocks.pricesRetrieve).toHaveBeenCalledWith("price_test", {
       expand: ["product"],
     });
-    expect(mocks.paymentIntentsCreate).toHaveBeenCalledWith({
-      amount: 50,
-      currency: "jpy",
-      customer: "cus_test123",
-    });
-    expect(mocks.customerSessionsCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ customer: "cus_test123" })
+    expect(mocks.paymentIntentsCreate).toHaveBeenCalledWith(
+      {
+        amount: 50,
+        currency: "jpy",
+        customer: "cus_test123",
+        metadata: { productId: "prod_other", productName: "カップ", attemptId },
+      },
+      expect.objectContaining({
+        idempotencyKey: `purchase:cus_test123:${attemptId}`,
+      })
     );
+    expect(mocks.query.mock.calls[1][1]).toEqual([
+      "cus_test123",
+      "prod_other",
+      50,
+    ]);
+    expect(mocks.query.mock.calls[2][1]).toEqual(["pi_test", 1]);
     expect(result).toEqual({
       clientSecret: "pi_secret",
-      customerSessionClientSecret: "cuss_secret",
+      paymentIntentId: "pi_test",
     });
   });
 
@@ -130,13 +144,15 @@ describe("createPaymentIntent", () => {
     expect(mocks.customerSessionsCreate).not.toHaveBeenCalled();
   });
 
-  it("PaymentIntentのclient_secretがない場合はサーバーエラーにする", async () => {
+  it("PaymentIntent作成に失敗すると仮登録を取り消す", async () => {
     mocks.pricesRetrieve.mockResolvedValue(purchasablePrice);
     mocks.paymentIntentsCreate.mockResolvedValue({ client_secret: null });
 
     await expect(
       createPaymentIntent("price_test", "cus_test123")
     ).rejects.toThrow("Missing PaymentIntent client secret");
+    expect(mocks.query.mock.calls[2][0]).toContain('delete from "purchase"');
+    expect(mocks.query.mock.calls[2][1]).toEqual([1]);
     expect(mocks.customerSessionsCreate).not.toHaveBeenCalled();
   });
 });
