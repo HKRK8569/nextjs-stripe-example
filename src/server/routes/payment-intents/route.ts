@@ -3,8 +3,11 @@ import { Hono } from "hono";
 import { requireAuth } from "@/server/middleware/auth";
 import { getCustomerId } from "@/server/modules/listings";
 import { checkPurchase } from "@/server/modules/purchases";
-import { createCustomerSession } from "@/server/modules/stripe/payments";
-import { paymentBody, statusBody } from "./schema";
+import {
+  createCustomerSession,
+  getPaymentResult,
+} from "@/server/modules/stripe/payments";
+import { paymentBody, resultBody, statusBody } from "./schema";
 import { createPaymentIntent } from "./service";
 
 export const paymentIntents = new Hono<{ Variables: { customerId: string } }>()
@@ -18,6 +21,12 @@ export const paymentIntents = new Hono<{ Variables: { customerId: string } }>()
   })
   .post("/session", async (c) => {
     return c.json(await createCustomerSession(c.var.customerId), 201);
+  })
+  .post("/result", zValidator("json", resultBody), async (c) => {
+    const { paymentIntentId } = c.req.valid("json");
+    const payment = await getPaymentResult(paymentIntentId, c.var.customerId);
+    if (!payment) return c.json({ error: "決済が見つかりません。" }, 404);
+    return c.json(payment, 200);
   })
   .post("/status", zValidator("json", statusBody), async (c) => {
     const { productId, failedIntentId } = c.req.valid("json");

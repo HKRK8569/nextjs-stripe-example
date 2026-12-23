@@ -58,6 +58,31 @@ export async function resumePayment(id: string, attempt: PaymentAttempt) {
   return { paymentIntentId: intent.id, clientSecret: intent.client_secret };
 }
 
+export async function getPaymentResult(id: string, customerId: string) {
+  try {
+    const intent = await getStripe().paymentIntents.retrieve(id);
+    // URLの決済IDだけでは本人の支払いか判断できない。
+    if (
+      intent.customer !== customerId ||
+      intent.currency !== "jpy" ||
+      !intent.metadata.productId ||
+      !intent.metadata.attemptId
+    )
+      return null;
+
+    return {
+      status: intent.status,
+      productName: intent.metadata.productName,
+      amount:
+        intent.status === "succeeded" ? intent.amount_received : intent.amount,
+    };
+  } catch (error) {
+    if (isInvalidRequest(error) && error.code === "resource_missing")
+      return null;
+    throw error;
+  }
+}
+
 export async function createCustomerSession(customerId: string) {
   // Payment Elementで保存済みカードの表示・保存・削除を有効にする
   const customerSession = await getStripe().customerSessions.create({

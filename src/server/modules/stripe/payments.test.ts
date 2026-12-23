@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   createCustomerSession,
+  getPaymentResult,
   getPriceWithProduct,
   resumePayment,
   startPayment,
@@ -39,6 +40,18 @@ it("存在しない価格はnullで返し、通信エラーは伝播する", asy
     .mockRejectedValueOnce(failure);
   expect(await getPriceWithProduct("price_missing")).toBeNull();
   await expect(getPriceWithProduct("price_test")).rejects.toBe(failure);
+});
+
+it("存在しない決済はnullで返し、通信エラーは伝播する", async () => {
+  const missing = new Stripe.errors.StripeInvalidRequestError({
+    code: "resource_missing",
+  });
+  const failure = new Error("通信エラー");
+  stripe.paymentIntents.retrieve
+    .mockRejectedValueOnce(missing)
+    .mockRejectedValueOnce(failure);
+  expect(await getPaymentResult("pi_missing", "cus_test")).toBeNull();
+  await expect(getPaymentResult("pi_test", "cus_test")).rejects.toBe(failure);
 });
 
 it("指定した顧客の円建て決済と保存済みカード用セッションを作成する", async () => {

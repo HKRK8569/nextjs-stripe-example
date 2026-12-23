@@ -240,6 +240,71 @@ it("Stripeの例外メッセージをレスポンスに含めない", async () =
   }
 });
 
+const requestResult = (paymentIntentId = "pi_test") =>
+  api["payment-intents"].result.$post(
+    { json: { paymentIntentId } },
+    { fetch: app.request }
+  );
+
+const payment = {
+  customer: "cus_buyer",
+  currency: "jpy",
+  amount: 1200,
+  amount_received: 1200,
+  status: "succeeded",
+  metadata: {
+    productName: "カップ",
+    productId: "prod_item",
+    attemptId: "attempt",
+  },
+  client_secret: "sensitive",
+};
+
+it.each([
+  ["succeeded", 1200],
+  ["processing", 0],
+])("本人の決済結果 %s は状態・商品名・金額だけを返す", async (status, received) => {
+  stripe.paymentIntents.retrieve.mockResolvedValue({
+    ...payment,
+    status,
+    amount_received: received,
+  });
+  const response = await requestResult();
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toContain("no-store");
+  expect(stripe.paymentIntents.retrieve).toHaveBeenCalledWith("pi_test");
+  expect(await response.json()).toEqual({
+    status,
+    productName: "カップ",
+    amount: 1200,
+  });
+});
+
+it("未ログインなら決済結果を取得しない", async () => {
+  session.mockResolvedValue(null);
+  expect((await requestResult()).status).toBe(401);
+  expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+});
+
+it.each(["pi_test_secret_abc", "invalid", "pi_"])(
+  "不正な決済ID %s をStripeに送信しない",
+  async (id) => {
+    expect((await requestResult(id)).status).toBe(400);
+    expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+  }
+);
+
+it.each([
+  { customer: "cus_other" },
+  { currency: "usd" },
+  { metadata: {} },
+])("他人やアプリ外の決済 %j は明細を返さない", async (fields) => {
+  stripe.paymentIntents.retrieve.mockResolvedValue({ ...payment, ...fields });
+  const response = await requestResult();
+  expect(response.status).toBe(404);
+  expect(await response.json()).toEqual({ error: "決済が見つかりません。" });
+});
+
 it.each([
   [null, "pending"],
   [new Date().toISOString(), "purchased"],
