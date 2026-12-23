@@ -1,4 +1,4 @@
-import { MIN_CARD_AMOUNT_JPY } from "@/server/modules/stripe/constants";
+import { MIN_CARD_AMOUNT_JPY } from "./stripe";
 
 export const listingLimits = {
   title: 250,

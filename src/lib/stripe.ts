@@ -1,3 +1,5 @@
+export const MIN_CARD_AMOUNT_JPY = 50;
+
 export function isPaymentIntentId(value: unknown): value is string {
   return (
     typeof value === "string" &&

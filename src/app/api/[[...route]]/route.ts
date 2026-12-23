@@ -1,5 +1,7 @@
 import { app } from "@/server";
 
+export type { AppType } from "@/server";
+
 function handle(request: Request) {
   return app.fetch(request);
 }

@@ -1,5 +1,5 @@
 import { createMiddleware } from "hono/factory";
-import { auth } from "@/lib/auth";
+import { auth } from "@/server/auth";
 
 export const requireAuth = createMiddleware<{ Variables: { userId: string } }>(
   async (c, next) => {

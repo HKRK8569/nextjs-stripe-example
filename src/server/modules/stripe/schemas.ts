@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MIN_CARD_AMOUNT_JPY } from "./constants";
+import { MIN_CARD_AMOUNT_JPY } from "@/lib/stripe";
 
 const jpyAmountSchema = z.int().min(MIN_CARD_AMOUNT_JPY);
 

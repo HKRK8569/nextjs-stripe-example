@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/[[...route]]/route";
 
-vi.mock("@/lib/auth", () => ({ auth: {} }));
+vi.mock("@/server/auth", () => ({ auth: {} }));
 const { query, retrieve, cancel } = vi.hoisted(() => ({
   query: vi.fn(),
   retrieve: vi.fn(),

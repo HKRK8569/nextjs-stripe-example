@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { auth } from "@/lib/auth";
+import { auth } from "@/server/auth";
 import { getCustomerId } from "@/server/modules/listings";
 import { productQuery } from "./schema";
 import { getProductList } from "./service";

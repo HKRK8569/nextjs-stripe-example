@@ -11,7 +11,9 @@ const { session, query } = vi.hoisted(() => ({
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ cookie: "session=test" }),
 }));
-vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: session } } }));
+vi.mock("better-auth", () => ({
+  betterAuth: () => ({ api: { getSession: session } }),
+}));
 vi.mock("@/db", async () => {
   const { drizzle } = await import("drizzle-orm/pg-proxy");
   return { db: drizzle(query) };

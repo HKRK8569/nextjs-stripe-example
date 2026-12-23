@@ -1,16 +1,9 @@
-import { headers } from "next/headers";
-import { api } from "@/lib/api-client";
-import { app } from "@/server";
+import { serverApi } from "./api/server-client";
 import ProductList from "./components/ProductList";
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   const { after, before } = await searchParams;
-  const cookie = (await headers()).get("cookie");
-  // サーバー内では同じHonoルートをHTTP通信なしで呼び出す。
-  const response = await api.products.$get(
-    { query: { after, before } },
-    { fetch: app.request, headers: cookie ? { cookie } : {} }
-  );
+  const response = await serverApi.products.$get({ query: { after, before } });
   if (!response.ok) throw new Error("商品一覧を取得できませんでした。");
 
   return (

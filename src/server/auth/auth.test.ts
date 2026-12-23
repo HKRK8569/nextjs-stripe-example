@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-const { auth } = await import("./auth");
+const { auth } = await import("./index");
 
 it("Google だけをログインプロバイダーとして有効にする", async () => {
   const { socialProviders } = await auth.$context;
