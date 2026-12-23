@@ -3,6 +3,18 @@ import { getStripe, isInvalidRequest } from "./client";
 
 export type Product = Stripe.Product;
 
+export function isOwnProduct(
+  product: Product,
+  sellerId: string | undefined,
+  customerId: string | undefined
+) {
+  return (
+    !!customerId &&
+    (sellerId === customerId ||
+      product.metadata?.sellerCustomerId === customerId)
+  );
+}
+
 export async function listActiveProducts(options: {
   limit: number;
   after?: string;

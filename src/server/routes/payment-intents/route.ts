@@ -1,14 +1,13 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { requireAuth } from "@/server/middleware/auth";
-import { getCustomerId } from "@/server/modules/listings";
-import { checkPurchase } from "@/server/modules/purchases";
 import {
   createCustomerSession,
   getPaymentResult,
 } from "@/server/modules/stripe/payments";
+import { getCustomerId } from "@/server/repositories/stripe-customers";
 import { paymentBody, resultBody, statusBody } from "./schema";
-import { createPaymentIntent } from "./service";
+import { checkPurchase, createPaymentIntent } from "./service";
 
 export const paymentIntents = new Hono<{ Variables: { customerId: string } }>()
   .use("*", requireAuth)

@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { auth } from "@/server/auth";
-import { getCustomerId } from "@/server/modules/listings";
+import { getCustomerId } from "@/server/repositories/stripe-customers";
 import { productQuery } from "./schema";
 import { getProductList } from "./service";
 

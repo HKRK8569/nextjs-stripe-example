@@ -1,7 +1,3 @@
-import { and, desc, eq, lt } from "drizzle-orm";
-import { db } from "@/db";
-import { listing } from "@/db/stripe-schema";
-import { getCustomerId } from "@/server/modules/listings";
 import { isInvalidRequest } from "@/server/modules/stripe/client";
 import {
   createProduct,
@@ -9,6 +5,14 @@ import {
   type Product,
   setProductActive,
 } from "@/server/modules/stripe/products";
+import {
+  deleteOwnedListing,
+  getOwnedListingThumbnail,
+  getOwnedProductId,
+  insertListing,
+  listSellerListings,
+} from "@/server/repositories/listings";
+import { getCustomerId } from "@/server/repositories/stripe-customers";
 import type { NewListing } from "./schema";
 
 const pageSize = 20;
@@ -33,23 +37,12 @@ export class SellerListings {
     return customerId ? new SellerListings(customerId) : null;
   }
 
-  private owned(id: number) {
-    return and(eq(listing.customerId, this.customerId), eq(listing.id, id));
-  }
-
   async list(before?: number) {
-    const rows = await db
-      .select({ id: listing.id, productId: listing.productId })
-      .from(listing)
-      .where(
-        and(
-          eq(listing.customerId, this.customerId),
-          before ? lt(listing.id, before) : undefined
-        )
-      )
-      .orderBy(desc(listing.id))
-      .limit(pageSize + 1);
-
+    const rows = await listSellerListings(
+      this.customerId,
+      pageSize + 1,
+      before
+    );
     const page = rows.slice(0, pageSize);
     const data = await listProductsByIds(
       page.map((row) => row.productId),
@@ -69,14 +62,11 @@ export class SellerListings {
   async create(input: NewListing) {
     // Stripeから応答が返らなかった場合も所有者を特定できるよう先にIDを登録する。
     const productId = `prod_${crypto.randomUUID().replaceAll("-", "")}`;
-    const [row] = await db
-      .insert(listing)
-      .values({
-        customerId: this.customerId,
-        productId,
-        thumbnail: input.thumbnail,
-      })
-      .returning({ id: listing.id });
+    const id = await insertListing({
+      customerId: this.customerId,
+      productId,
+      thumbnail: input.thumbnail,
+    });
 
     try {
       const product = await createProduct({
@@ -86,34 +76,27 @@ export class SellerListings {
         description: input.description,
         price: input.price,
       });
-      return listingItem(row.id, product);
+      return listingItem(id, product);
     } catch (error) {
       // 作成を拒否された場合だけ仮登録を取り消す。通信失敗時は成否が不明。
       if (isInvalidRequest(error)) {
-        await db.delete(listing).where(this.owned(row.id));
+        await deleteOwnedListing(this.customerId, id);
       }
       throw error;
     }
   }
 
-  async getThumbnail(id: number) {
-    const [row] = await db
-      .select({ thumbnail: listing.thumbnail })
-      .from(listing)
-      .where(this.owned(id));
-    return row?.thumbnail;
+  getThumbnail(id: number) {
+    return getOwnedListingThumbnail(this.customerId, id);
   }
 
   async updateStatus(id: number, status: "active" | "paused" | "deleted") {
-    const [row] = await db
-      .select({ productId: listing.productId })
-      .from(listing)
-      .where(this.owned(id));
-    if (!row) return false;
+    const productId = await getOwnedProductId(this.customerId, id);
+    if (productId === undefined) return false;
 
     // 価格付き商品はStripeに残す。非公開にできるまでは管理情報を消さない。
-    await setProductActive(row.productId, status === "active");
-    if (status === "deleted") await db.delete(listing).where(this.owned(id));
+    await setProductActive(productId, status === "active");
+    if (status === "deleted") await deleteOwnedListing(this.customerId, id);
     return true;
   }
 }

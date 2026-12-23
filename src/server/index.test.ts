@@ -349,6 +349,37 @@ it.each(["succeeded", "processing", "requires_action"])(
   }
 );
 
+it("古い決済の失敗を通知しても新しい購入は取り消さない", async () => {
+  query.mockResolvedValueOnce({
+    rows: [[1, "cus_buyer", "prod_test", "pi_new", 100, new Date(), null]],
+  });
+  const response = await api["payment-intents"].status.$post(
+    { json: { productId: "prod_test", failedIntentId: "pi_old" } },
+    { fetch: app.request }
+  );
+  expect(await response.json()).toEqual({ status: "pending" });
+  expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+  expect(query).toHaveBeenCalledTimes(2);
+});
+
+it("期限切れの仮登録は決済IDが未設定の場合だけ削除して購入状態を再確認する", async () => {
+  query
+    .mockResolvedValueOnce({
+      rows: [[1, "cus_buyer", "prod_test", null, 100, new Date(0), null]],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [["prod_test", null]] });
+  const response = await api["payment-intents"].status.$post(
+    { json: { productId: "prod_test" } },
+    { fetch: app.request }
+  );
+  const [sql, params] = query.mock.calls[2];
+  expect(sql).toContain('delete from "purchase"');
+  expect(sql).toContain('"payment_intent_id" is null');
+  expect(params).toEqual([1]);
+  expect(await response.json()).toEqual({ status: "pending" });
+});
+
 it("30分以上放置された未決済の注文は取り消して再購入できる", async () => {
   query.mockResolvedValueOnce({
     rows: [[1, "cus_buyer", "prod_test", "pi_test", 100, new Date(0), null]],

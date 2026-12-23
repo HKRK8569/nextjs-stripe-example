@@ -1,13 +1,22 @@
-import { and, eq, isNull } from "drizzle-orm";
-import { db } from "@/db";
-import { purchase } from "@/db/stripe-schema";
-import { getSellerId, isOwnProduct } from "@/server/modules/listings";
 import {
+  cancelUnpaidIntent,
   getPriceWithProduct,
   resumePayment,
   startPayment,
 } from "@/server/modules/stripe/payments";
+import { isOwnProduct } from "@/server/modules/stripe/products";
 import { getJpyPrice } from "@/server/modules/stripe/schemas";
+import { getSellerId } from "@/server/repositories/listings";
+import {
+  attachPaymentIntent,
+  deleteUnassignedPurchase,
+  getPendingPaymentIntentId,
+  getPurchase,
+  getPurchaseStatuses,
+  type PurchaseStatus,
+  releaseCanceledPurchase,
+  reservePurchase,
+} from "@/server/repositories/purchases";
 
 export async function createPaymentIntent(
   priceId: string,
@@ -29,11 +38,11 @@ export async function createPaymentIntent(
   if (isOwnProduct(product, sellerId, customerId)) return "own";
 
   // 同じ商品の別価格や別タブから同時に送信されても、決済を作れるのは1件だけ。
-  const [row] = await db
-    .insert(purchase)
-    .values({ customerId, productId: product.id, amount: price.amount })
-    .onConflictDoNothing()
-    .returning({ id: purchase.id });
+  const purchaseId = await reservePurchase({
+    customerId,
+    productId: product.id,
+    amount: price.amount,
+  });
   const attempt = {
     customerId,
     productId: product.id,
@@ -41,40 +50,49 @@ export async function createPaymentIntent(
     amount: price.amount,
     attemptId: attemptId ?? crypto.randomUUID(),
   };
-  if (!row) {
+  if (purchaseId === undefined) {
     if (!attemptId) return "duplicate";
-    const [pending] = await db
-      .select({ paymentIntentId: purchase.paymentIntentId })
-      .from(purchase)
-      .where(
-        and(
-          eq(purchase.customerId, customerId),
-          eq(purchase.productId, product.id),
-          isNull(purchase.purchasedAt)
-        )
-      );
-    if (!pending?.paymentIntentId) return "duplicate";
-    return (
-      (await resumePayment(pending.paymentIntentId, attempt)) ?? "duplicate"
-    );
+    const intentId = await getPendingPaymentIntentId(customerId, product.id);
+    if (!intentId) return "duplicate";
+    return (await resumePayment(intentId, attempt)) ?? "duplicate";
   }
 
-  const unassigned = and(
-    eq(purchase.id, row.id),
-    isNull(purchase.paymentIntentId)
-  );
   try {
     const payment = await startPayment(attempt);
-    const [saved] = await db
-      .update(purchase)
-      .set({ paymentIntentId: payment.paymentIntentId })
-      .where(unassigned)
-      .returning({ id: purchase.id });
+    const saved = await attachPaymentIntent(
+      purchaseId,
+      payment.paymentIntentId
+    );
     if (!saved) throw new Error("Purchase expired");
     return payment;
   } catch (error) {
     // client_secret を返す前に失敗した仮登録だけを取り消す。
-    await db.delete(purchase).where(unassigned);
+    await deleteUnassignedPurchase(purchaseId);
     throw error;
   }
+}
+
+export async function checkPurchase(
+  customerId: string,
+  productId: string,
+  failedIntentId?: string
+): Promise<PurchaseStatus | null> {
+  const row = await getPurchase(customerId, productId);
+  if (!row) return null;
+  if (row.purchasedAt) return "purchased";
+
+  // 送信中にブラウザを閉じた場合も、未決済を確認できたものだけ解放する。
+  const abandoned = Date.now() - row.createdAt.getTime() >= 30 * 60 * 1000;
+  if (row.paymentIntentId) {
+    if (!abandoned && failedIntentId !== row.paymentIntentId) return "pending";
+    if (!(await cancelUnpaidIntent(row.paymentIntentId))) return "pending";
+    await releaseCanceledPurchase(row.paymentIntentId);
+  } else if (abandoned) {
+    await deleteUnassignedPurchase(row.id);
+  } else {
+    return "pending";
+  }
+  return (
+    (await getPurchaseStatuses(customerId, [productId])).get(productId) ?? null
+  );
 }

@@ -1,10 +1,6 @@
 import { Hono } from "hono";
 import Stripe from "stripe";
-import {
-  completePurchase,
-  handleFailedPayment,
-  releaseCanceledPurchase,
-} from "@/server/modules/purchases";
+import { handleStripeEvent } from "./service";
 
 export const stripeWebhook = new Hono().post("/", async (c) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -31,26 +27,6 @@ export const stripeWebhook = new Hono().post("/", async (c) => {
     throw error;
   }
 
-  if (event.type === "payment_intent.succeeded") {
-    const payment = event.data.object;
-    const customerId =
-      typeof payment.customer === "string"
-        ? payment.customer
-        : payment.customer?.id;
-    if (customerId && payment.currency === "jpy") {
-      await completePurchase(payment.id, customerId, payment.amount_received);
-    }
-    console.info(event.type, {
-      eventId: event.id,
-      paymentIntentId: payment.id,
-      amountReceived: payment.amount_received,
-      currency: payment.currency,
-    });
-  } else if (event.type === "payment_intent.canceled") {
-    await releaseCanceledPurchase(event.data.object.id);
-  } else if (event.type === "payment_intent.payment_failed") {
-    await handleFailedPayment(event.data.object.id);
-  }
-
+  await handleStripeEvent(event);
   return c.json({ received: true });
 });

@@ -1,10 +1,13 @@
-import { getListingPreviews, isOwnProduct } from "@/server/modules/listings";
+import {
+  isOwnProduct,
+  listActiveProducts,
+} from "@/server/modules/stripe/products";
+import { getJpyPrice } from "@/server/modules/stripe/schemas";
+import { getListingPreviews } from "@/server/repositories/listings";
 import {
   getPurchaseStatuses,
   type PurchaseStatus,
-} from "@/server/modules/purchases";
-import { listActiveProducts } from "@/server/modules/stripe/products";
-import { getJpyPrice } from "@/server/modules/stripe/schemas";
+} from "@/server/repositories/purchases";
 import type { ProductQuery } from "./schema";
 
 const pageSize = 10;
