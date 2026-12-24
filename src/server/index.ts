@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { listings } from "./routes/me/list/route";
+import { purchases } from "./routes/me/purchases/route";
 import { paymentIntents } from "./routes/payment-intents/route";
 import { products } from "./routes/products/route";
 import { stripeWebhook } from "./routes/webhooks/stripe/route";
@@ -10,7 +11,8 @@ export const app = new Hono()
   .route("/products", products)
   .route("/payment-intents", paymentIntents)
   .route("/webhooks/stripe", stripeWebhook)
-  .route("/me/list", listings);
+  .route("/me/list", listings)
+  .route("/me/purchases", purchases);
 
 app.notFound((c) => c.json({ error: "APIが見つかりません。" }, 404));
 

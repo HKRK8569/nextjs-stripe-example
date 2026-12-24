@@ -1,8 +1,35 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { purchase } from "@/db/stripe-schema";
+import { listing, purchase } from "@/db/stripe-schema";
 
 export type PurchaseStatus = "pending" | "purchased";
+
+export async function listCompletedPurchases(
+  customerId: string,
+  limit: number,
+  before?: number
+) {
+  return db
+    .select({
+      id: purchase.id,
+      productId: purchase.productId,
+      amount: purchase.amount,
+      purchasedAt: sql`${purchase.purchasedAt}`.mapWith(purchase.purchasedAt),
+      thumbnail: listing.thumbnail,
+    })
+    .from(purchase)
+    // 出品が削除された後も購入済みの商品は残す。
+    .leftJoin(listing, eq(listing.productId, purchase.productId))
+    .where(
+      and(
+        eq(purchase.customerId, customerId),
+        isNotNull(purchase.purchasedAt),
+        before ? lt(purchase.id, before) : undefined
+      )
+    )
+    .orderBy(desc(purchase.id))
+    .limit(limit);
+}
 
 export async function getPurchaseStatuses(
   customerId: string,
