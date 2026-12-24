@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export const usePaymentModal = () => {
+export const usePaymentModal = (isProcessing: boolean) => {
   const [isOpenPaymentModal, setIsOpenPaymentModal] = useState(false);
 
   const modalRef = useRef<HTMLDivElement>(null);
@@ -16,6 +16,7 @@ export const usePaymentModal = () => {
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
+        !isProcessing &&
         modalRef.current &&
         !modalRef.current.contains(event.target as Node)
       ) {
@@ -27,7 +28,7 @@ export const usePaymentModal = () => {
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [onClosePaymentModal]);
+  }, [isProcessing, onClosePaymentModal]);
 
   return {
     isOpenPaymentModal,

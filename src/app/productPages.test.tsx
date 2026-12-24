@@ -123,6 +123,26 @@ describe("購入", () => {
     expect(rows[1]).toContain(">購入</button>");
   });
 
+  it("購入中と購入済みは再読み込み後も購入ボタンを無効にする", async () => {
+    productsList.mockResolvedValue({
+      data: [product, { ...product, id: "prod_done" }],
+      has_more: false,
+    });
+    query
+      .mockResolvedValueOnce({ rows: [["cus_me"]] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          [product.id, null],
+          ["prod_done", new Date().toISOString()],
+        ],
+      });
+    const html = await renderPage();
+    expect(html).toMatch(/<button[^>]* disabled=""[^>]*>購入中<\/button>/);
+    expect(html).toMatch(/<button[^>]* disabled=""[^>]*>購入済み<\/button>/);
+    expect(html).not.toContain(">購入</button>");
+  });
+
   it("未ログインでも一覧を閲覧でき、購入にはログインを促す", async () => {
     session.mockResolvedValue(null);
     productsList.mockResolvedValue({ data: [product], has_more: false });

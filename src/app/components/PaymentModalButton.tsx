@@ -1,9 +1,18 @@
 "use client";
 
 // https://docs.stripe.com/payments/quickstart
-import { type FormEvent, useEffect, useState, type RefObject } from "react";
+import {
+  type FormEvent,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { usePaymentModal } from "../hooks/usePaymentModal";
-import type { InferResponseType } from "hono/client";
+import {
+  usePurchaseStatus,
+  type PurchaseStatus,
+} from "../hooks/usePurchaseStatus";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +31,7 @@ import { Loader } from "./Loader";
 
 type PaymentModalHeaderProps = {
   onClose: () => void;
+  disabled: boolean;
 };
 
 const appearance: Appearance = {
@@ -41,7 +51,10 @@ const stripePromise = loadStripe(
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ""
 );
 
-const PaymentModalHeaderComponent = ({ onClose }: PaymentModalHeaderProps) => {
+const PaymentModalHeaderComponent = ({
+  onClose,
+  disabled,
+}: PaymentModalHeaderProps) => {
   return (
     <div className="w-full flex justify-end pb-2">
       <Button
@@ -49,6 +62,7 @@ const PaymentModalHeaderComponent = ({ onClose }: PaymentModalHeaderProps) => {
         size="icon"
         type="button"
         onClick={onClose}
+        disabled={disabled}
         aria-label="閉じる"
       >
         <X />
@@ -57,96 +71,165 @@ const PaymentModalHeaderComponent = ({ onClose }: PaymentModalHeaderProps) => {
   );
 };
 
+const payments = api["payment-intents"];
 type CheckoutFormProps = {
-  onClosePaymentModal: () => void;
+  priceId: string;
+  isProcessing: boolean;
+  setProcessing: (value: boolean) => void;
+  recheck: (failedIntentId?: string) => void;
+  status: PurchaseStatus;
+  paused: boolean;
+  refresh: () => void;
 };
-const CheckoutForm = ({ onClosePaymentModal }: CheckoutFormProps) => {
+
+function CheckoutForm({
+  priceId,
+  isProcessing,
+  setProcessing,
+  recheck,
+  status,
+  paused,
+  refresh,
+}: CheckoutFormProps) {
   const stripe = useStripe();
   const elements = useElements();
-  const [isProcessing, setIsProcessing] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
+
+  const [message, setMessage] = useState("");
+  const attempt = useRef<string | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!stripe || !elements || isProcessing || status) return;
 
-    if (!stripe || !elements || isProcessing) {
-      return;
-    }
-    setIsProcessing(true);
+    setProcessing(true);
+    setMessage("");
+    let intentId: string | undefined;
+    try {
+      const validation = await elements.submit();
+      if (validation.error) {
+        setMessage(validation.error.message ?? "入力内容を確認してください。");
+        return;
+      }
 
-    const { error, paymentIntent } = await stripe.confirmPayment({
-      elements,
-      confirmParams: {
-        return_url: window.location.origin,
-      },
-      // カード決済はリダイレクトせずその場で結果を受け取る
-      redirect: "if_required",
-    });
+      // APIの通信が途切れたら、同じ試行IDで再送する。
+      attempt.current ??= crypto.randomUUID();
+      const response = await payments.$post({
+        json: { priceId, attemptId: attempt.current },
+      });
+      if (response.status !== 201) {
+        const result = await response.json();
+        setMessage(result.error ?? "決済を開始できませんでした。");
+        if (response.status === 409) recheck();
+        return;
+      }
 
-    // TODO: コンビニ払いなどリダイレクト型の決済手段を有効化する際は、
-    // return_url先のページで payment_intent_client_secret を読んで結果を表示する
-    // TODO: succeeded以外のステータス（processingなど）やエラー種別ごとの分岐を実装する
-    if (error) {
-      alert(error.message ?? "決済に失敗しました。");
-      setIsProcessing(false);
-    } else if (paymentIntent?.status === "succeeded") {
-      alert("決済に成功しました。");
-      onClosePaymentModal();
+      const { clientSecret, paymentIntentId } = await response.json();
+      intentId = paymentIntentId;
+      attempt.current = null;
+      // 成功時はStripeが完了画面へ遷移する。即時エラーはこのフォームに表示する。
+      const { error } = await stripe.confirmPayment({
+        elements,
+        clientSecret,
+        confirmParams: {
+          return_url: new URL("/purchase/complete", window.location.origin)
+            .href,
+        },
+      });
+      const canDisplay =
+        error.type === "card_error" || error.type === "validation_error";
+      setMessage(
+        canDisplay && error.message
+          ? error.message
+          : "決済を完了できませんでした。購入状態をご確認ください。"
+      );
+      recheck(intentId);
+    } catch {
+      if (intentId) {
+        setMessage("決済結果を確認できませんでした。購入状態を再確認します。");
+        recheck(intentId);
+      } else {
+        setMessage("決済を開始できませんでした。もう一度お試しください。");
+      }
+    } finally {
+      setProcessing(false);
     }
   };
 
   return (
-    <form id="payment-form" onSubmit={handleSubmit}>
+    <form onSubmit={handleSubmit}>
       <PaymentElement
-        id="payment-element"
         options={paymentElementOptions}
         onChange={(event) => setIsComplete(event.complete)}
       />
-      <Button
-        className="mt-4 w-full"
-        size="lg"
-        type="submit"
-        disabled={!stripe || isProcessing || !isComplete}
-      >
-        {isProcessing ? "処理中..." : "今すぐ支払う"}
-      </Button>
+      {message && (
+        <p
+          role="alert"
+          className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800"
+        >
+          {message}
+        </p>
+      )}
+      {paused ? (
+        <Button
+          className="mt-4 w-full"
+          size="lg"
+          type="button"
+          onClick={refresh}
+        >
+          購入状態を再確認
+        </Button>
+      ) : (
+        <Button
+          className="mt-4 w-full"
+          size="lg"
+          type="submit"
+          disabled={!stripe || isProcessing || !isComplete || status !== null}
+        >
+          {isProcessing
+            ? "購入中"
+            : status === "pending"
+              ? "購入状態を確認中"
+              : status === "purchased"
+                ? "購入済み"
+                : "今すぐ支払う"}
+        </Button>
+      )}
     </form>
   );
-};
+}
 
-type PaymentSession = InferResponseType<
-  (typeof api)["payment-intents"]["$post"],
-  201
->;
-
-type PaymentModalProps = {
-  priceId: string;
+type PaymentModalProps = CheckoutFormProps & {
+  amount: number;
   modalRef: RefObject<HTMLDivElement | null>;
   onClosePaymentModal: () => void;
 };
-const PaymentModal = ({
-  priceId,
+
+function PaymentModal({
+  amount,
   modalRef,
   onClosePaymentModal,
-}: PaymentModalProps) => {
-  const [payment, setPayment] = useState<PaymentSession | null>();
+  ...checkout
+}: PaymentModalProps) {
+  const [sessionSecret, setSessionSecret] = useState<string | null>();
 
   useEffect(() => {
     const controller = new AbortController();
-    async function startPayment() {
+    async function loadSession() {
       try {
-        const response = await api["payment-intents"].$post(
-          { json: { priceId } },
+        const response = await payments.session.$post(
+          {},
           { init: { signal: controller.signal } }
         );
-        setPayment(response.ok ? await response.json() : null);
+        if (!response.ok) throw new Error("CustomerSession unavailable");
+        setSessionSecret((await response.json()).customerSessionClientSecret);
       } catch {
-        if (!controller.signal.aborted) setPayment(null);
+        if (!controller.signal.aborted) setSessionSecret(null);
       }
     }
-    startPayment();
+    loadSession();
     return () => controller.abort();
-  }, [priceId]);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 text-left whitespace-normal">
@@ -154,12 +237,27 @@ const PaymentModal = ({
         ref={modalRef}
         className="max-h-full w-full max-w-[700px] overflow-y-auto rounded-lg bg-background p-4 shadow-lg"
       >
-        <PaymentModalHeaderComponent onClose={onClosePaymentModal} />
-        {payment === null ? (
-          <p role="alert">決済を開始できませんでした。もう一度お試しください。</p>
-        ) : payment ? (
-          <Elements options={{ ...payment, appearance }} stripe={stripePromise}>
-            <CheckoutForm onClosePaymentModal={onClosePaymentModal} />
+        <PaymentModalHeaderComponent
+          onClose={onClosePaymentModal}
+          disabled={checkout.isProcessing}
+        />
+        {sessionSecret === null ? (
+          <p role="alert">
+            決済を開始できませんでした。もう一度お試しください。
+          </p>
+        ) : sessionSecret ? (
+          <Elements
+            options={{
+              mode: "payment",
+              currency: "jpy",
+              locale: "ja",
+              amount,
+              customerSessionClientSecret: sessionSecret,
+              appearance,
+            }}
+            stripe={stripePromise}
+          >
+            <CheckoutForm {...checkout} />
           </Elements>
         ) : (
           <Loader />
@@ -167,18 +265,32 @@ const PaymentModal = ({
       </div>
     </div>
   );
-};
+}
 
 type PaymentModalButtonProps = {
+  productId: string;
   priceId: string;
+  amount: number;
+  initialStatus: PurchaseStatus;
 };
-export const PaymentModalButton = ({ priceId }: PaymentModalButtonProps) => {
+
+export function PaymentModalButton({
+  productId,
+  priceId,
+  amount,
+  initialStatus,
+}: PaymentModalButtonProps) {
+  const { status, recheck, paused, refresh } = usePurchaseStatus(
+    productId,
+    initialStatus
+  );
+  const [isProcessing, setProcessing] = useState(false);
   const {
     isOpenPaymentModal,
     modalRef,
     onOpenPaymentModal,
     onClosePaymentModal,
-  } = usePaymentModal();
+  } = usePaymentModal(isProcessing);
 
   return (
     <>
@@ -186,17 +298,34 @@ export const PaymentModalButton = ({ priceId }: PaymentModalButtonProps) => {
         onClick={onOpenPaymentModal}
         type="button"
         size="sm"
-        disabled={!priceId}
+        aria-live="polite"
+        disabled={!priceId || isProcessing || status !== null}
       >
-        購入
+        {status === "purchased"
+          ? "購入済み"
+          : isProcessing || status === "pending"
+            ? "購入中"
+            : "購入"}
       </Button>
+      {paused && !isOpenPaymentModal && (
+        <Button type="button" size="sm" variant="outline" onClick={refresh}>
+          再確認
+        </Button>
+      )}
       {isOpenPaymentModal && (
         <PaymentModal
           priceId={priceId}
+          amount={amount}
           modalRef={modalRef}
           onClosePaymentModal={onClosePaymentModal}
+          isProcessing={isProcessing}
+          setProcessing={setProcessing}
+          status={status}
+          paused={paused}
+          refresh={refresh}
+          recheck={recheck}
         />
       )}
     </>
   );
-};
+}

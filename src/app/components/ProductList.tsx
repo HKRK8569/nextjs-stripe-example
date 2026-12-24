@@ -40,7 +40,7 @@ export default function ProductList({
         </p>
       ) : (
         <ul className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
-          {items.map(({ product, price, thumbnailUrl, isOwn }) => (
+          {items.map(({ product, price, thumbnailUrl, isOwn, purchaseStatus }) => (
             <li
               key={product.id}
               className="flex min-w-0 flex-col rounded-xl border bg-background shadow-xs"
@@ -82,7 +82,13 @@ export default function ProductList({
                     自分の出品
                   </span>
                 ) : viewer === "buyer" ? (
-                  <PaymentModalButton priceId={"id" in price ? price.id : ""} />
+                  <PaymentModalButton
+                    key={purchaseStatus ?? "available"}
+                    productId={product.id}
+                    priceId={"id" in price ? price.id : ""}
+                    amount={"amount" in price ? price.amount : 0}
+                    initialStatus={purchaseStatus}
+                  />
                 ) : null}
               </div>
             </li>
