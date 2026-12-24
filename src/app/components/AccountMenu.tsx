@@ -1,7 +1,7 @@
 "use client";
 
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { LogIn, LogOut, Package } from "lucide-react";
+import { LogIn, LogOut, Package, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -99,6 +99,15 @@ export function AccountMenu({ googleEnabled }: { googleEnabled: boolean }) {
                 </p>
               </DropdownMenu.Label>
               <DropdownMenu.Separator className="my-1 h-px bg-border" />
+              <DropdownMenu.Item asChild>
+                <Link
+                  href="/me/purchases"
+                  className="flex items-center gap-2 rounded-md p-2 outline-none data-[highlighted]:bg-accent"
+                >
+                  <ShoppingBag className="size-4" aria-hidden />
+                  所有商品
+                </Link>
+              </DropdownMenu.Item>
               <DropdownMenu.Item asChild>
                 <Link
                   href="/me/list"
