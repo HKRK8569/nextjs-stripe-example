@@ -2,13 +2,13 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { requireAuth } from "@/server/middleware/auth";
+import type { SellerListings } from "@/server/services/listings";
 import {
   listingForm,
   listingParams,
   listingQuery,
   listingUpdate,
 } from "./schema";
-import type { SellerListings } from "./service";
 import { makeThumbnail, maxFileSize } from "./upload";
 
 const params = zValidator("param", listingParams, (result, c) => {
@@ -19,7 +19,7 @@ const missing = { error: "出品が見つかりません。" };
 export const listings = new Hono<{ Variables: { seller: SellerListings } }>()
   .use("*", requireAuth)
   .use("*", async (c, next) => {
-    const { SellerListings } = await import("./service");
+    const { SellerListings } = await import("@/server/services/listings");
     const seller = await SellerListings.forUser(c.var.userId);
     if (!seller)
       return c.json({ error: "Stripeの顧客情報が未登録です。" }, 409);

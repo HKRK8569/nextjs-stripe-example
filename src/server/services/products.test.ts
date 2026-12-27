@@ -20,7 +20,7 @@ vi.mock("stripe", () => ({
   },
 }));
 
-import { getProductList } from "./service";
+import { getProductList } from "./products";
 
 beforeEach(() => {
   vi.clearAllMocks();

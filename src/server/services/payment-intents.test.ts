@@ -30,7 +30,7 @@ vi.mock("stripe", () => ({
   },
 }));
 
-import { createPaymentIntent } from "./service";
+import { createPaymentIntent } from "./payment-intents";
 
 beforeEach(() => {
   vi.clearAllMocks();

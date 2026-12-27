@@ -22,7 +22,3 @@ export const listingQuery = z.object({ before: listingId.optional() });
 export const listingUpdate = z.strictObject({
   status: z.enum(["active", "paused"]),
 });
-
-export type NewListing = Omit<z.infer<typeof listingForm>, "thumbnail"> & {
-  thumbnail: Buffer;
-};

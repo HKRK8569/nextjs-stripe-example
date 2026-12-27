@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import Stripe from "stripe";
-import { handleStripeEvent } from "./service";
+import { handleStripeEvent } from "@/server/services/stripe-webhooks";
 
 export const stripeWebhook = new Hono().post("/", async (c) => {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;

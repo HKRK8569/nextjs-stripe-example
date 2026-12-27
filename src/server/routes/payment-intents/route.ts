@@ -6,8 +6,11 @@ import {
   getPaymentResult,
 } from "@/server/modules/stripe/payments";
 import { getCustomerId } from "@/server/repositories/stripe-customers";
+import {
+  checkPurchase,
+  createPaymentIntent,
+} from "@/server/services/payment-intents";
 import { paymentBody, resultBody, statusBody } from "./schema";
-import { checkPurchase, createPaymentIntent } from "./service";
 
 export const paymentIntents = new Hono<{ Variables: { customerId: string } }>()
   .use("*", requireAuth)

@@ -9,9 +9,13 @@ import {
   getPurchaseStatuses,
   type PurchaseStatus,
 } from "@/server/repositories/purchases";
-import type { ProductQuery } from "./schema";
 
 const pageSize = 10;
+
+type ProductQuery = {
+  after?: string | string[];
+  before?: string | string[];
+};
 
 type ProductPage = {
   items: {

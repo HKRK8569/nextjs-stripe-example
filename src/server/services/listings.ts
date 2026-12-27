@@ -13,9 +13,15 @@ import {
   listSellerListings,
 } from "@/server/repositories/listings";
 import { getCustomerId } from "@/server/repositories/stripe-customers";
-import type { NewListing } from "./schema";
 
 const pageSize = 20;
+
+type NewListing = {
+  title: string;
+  description: string;
+  price: number;
+  thumbnail: Buffer;
+};
 
 function listingItem(id: number, product: Product) {
   const price = product.default_price;

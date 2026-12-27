@@ -2,8 +2,8 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { requireAuth } from "@/server/middleware/auth";
 import { getCustomerId } from "@/server/repositories/stripe-customers";
+import { getPurchasedProducts } from "@/server/services/purchases";
 import { purchaseQuery } from "./schema";
-import { getPurchasedProducts } from "./service";
 
 export const purchases = new Hono().get(
   "/",
